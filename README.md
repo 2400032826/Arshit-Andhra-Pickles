@@ -4,7 +4,7 @@
 **Store WhatsApp:** `+91 8884479045`
 
 A production-ready full-stack e-commerce platform for **Arshit Andhra Pickles** split cleanly into three apps:
-- `/backend` (`http://localhost:5000`) — Node.js + Express + TypeScript + MongoDB Atlas + Resend HTTPS API / Nodemailer OTP + Cloudinary signed uploads
+- `/backend` (`http://localhost:5000`) — Node.js + Express + TypeScript + MongoDB Atlas + Google Apps Script / Nodemailer OTP + Cloudinary signed uploads
 - `/frontend` (`http://localhost:5173`) — Customer Storefront (React + Vite + TypeScript + Tailwind CSS, zero admin code)
 - `/admin` (`http://localhost:5174`) — Standalone Admin Portal (React + Vite + TypeScript + Tailwind CSS + Recharts)
 
@@ -14,26 +14,25 @@ A production-ready full-stack e-commerce platform for **Arshit Andhra Pickles** 
 
 - **Node.js** v20+ and **npm**
 - **MongoDB Atlas** cluster (or local MongoDB instance)
-- **Resend** account + API key (for production HTTPS Email OTP — Render Free blocks outbound SMTP ports 25, 465, and 587)
-- Optional for local dev only: **Gmail account** with **2-Step Verification** enabled + **Gmail App Password** (if using local SMTP fallback instead of Resend)
+- **Google Apps Script Web App** URL + shared secret (for production HTTPS Email OTP — Render Free blocks outbound SMTP ports 25, 465, and 587)
+- Optional for local dev only: **Gmail account** with **2-Step Verification** enabled + **Gmail App Password** (if using local SMTP fallback instead of Apps Script)
 - **Cloudinary** account (for admin product image uploads)
 
 ---
 
-## 2. Email Setup (Resend HTTPS for Production, SMTP Optional Locally)
+## 2. Email Setup (Google Apps Script HTTPS for Production, SMTP Optional Locally)
 
 Customer checkout and **My Orders** use passwordless **6-digit Email OTP**.
 
-### Production (Render / Cloud) — Resend HTTPS API
-Render Free blocks outbound SMTP ports (`25`, `465`, `587`), so production always sends emails over HTTPS (`https://api.resend.com/emails`):
+### Production (Render / Cloud) — Google Apps Script Web App
+Render Free blocks outbound SMTP ports (`25`, `465`, `587`), so production sends OTP emails over HTTPS `POST` to your deployed Google Apps Script Web App (`/exec`), following Apps Script redirects and verifying JSON success confirmation:
 
-1. Create an account at [Resend](https://resend.com) and verify your sending domain (or use `onboarding@resend.dev` for initial testing with your Resend account email).
-2. Create an API key (Sending access is sufficient).
-3. Set `RESEND_API_KEY` and `RESEND_FROM_EMAIL` in `/backend/.env` (or Render Environment Variables).
-4. Never commit `.env` or expose `RESEND_API_KEY` to the frontend or admin apps.
+1. Deploy your Google Apps Script Web App (`Execute as: Me`, `Who has access: Anyone`) accepting JSON `{ secret, email, otp }` and returning `{ "success": true }`.
+2. Set `GMAIL_SCRIPT_URL` and `GMAIL_SCRIPT_SECRET` in `/backend/.env` (or Render Environment Variables).
+3. Never commit `.env` or expose `GMAIL_SCRIPT_SECRET` to the frontend, admin apps, or logs.
 
 ### Local Development Fallback (Optional Gmail SMTP)
-Locally (`NODE_ENV=development`), if `RESEND_API_KEY` is not set, the backend falls back to Nodemailer SMTP:
+Locally (`NODE_ENV=development`), if `GMAIL_SCRIPT_URL` is not set, the backend falls back to Nodemailer SMTP:
 1. Enable **2-Step Verification** on Gmail and create a 16-character **App Password**.
 2. Set `SMTP_USER` and `SMTP_PASS` in `/backend/.env`.
 
@@ -50,15 +49,15 @@ Copy the `.env.example` file in each folder:
   - `CLIENT_URL=http://localhost:5173`
   - `ADMIN_URL=http://localhost:5174`
   - `CORS_ORIGINS=http://localhost:5173,http://localhost:5174`
-  - `RESEND_API_KEY=<resend-api-key>`, `RESEND_FROM_EMAIL=onboarding@resend.dev` (or verified domain sender), `MAIL_FROM_NAME=Arshit Andhra Pickles`, `EMAIL_PROVIDER=auto`
-  - Optional local SMTP fallback: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, `SMTP_USER=chundurilaxminarayana0@gmail.com`, `SMTP_PASS=<app-password>`
+  - `GMAIL_SCRIPT_URL=https://script.google.com/macros/s/<deployment-id>/exec`, `GMAIL_SCRIPT_SECRET=<shared-secret>`, `EMAIL_PROVIDER=auto`
+  - Optional local SMTP fallback: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, `SMTP_USER=chundurilaxminarayana0@gmail.com`, `SMTP_PASS=<app-password>`, `MAIL_FROM_NAME=Arshit Andhra Pickles`
   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
   - `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME`
 
 ### Contact, Map Coordinates & Notification Email (Admin Store Settings)
 From the standalone Admin Panel (`/settings`), the store owner can edit:
 - **Public Contact Details:** `contactPhone`, `email`, `address`, `whatsappNumber` (`8884479045` default). Blank fields are automatically hidden on the storefront.
-- **Notification Email:** `notificationEmail` receives email alerts whenever a customer submits the Contact Us enquiry form (falls back to `email`, `RESEND_FROM_EMAIL`, or `SMTP_USER` if blank). All enquiries are also saved in MongoDB (`ContactMessage`) and manageable under **Enquiries** (`/messages`) in the Admin Panel.
+- **Notification Email:** `notificationEmail` receives email alerts whenever a customer submits the Contact Us enquiry form (falls back to `email` or `SMTP_USER` if blank when local SMTP is configured). All enquiries are also saved in MongoDB (`ContactMessage`) and manageable under **Enquiries** (`/messages`) in the Admin Panel.
 - **Map Coordinates & Business Hours:** `latitude` (`16.398106` default), `longitude` (`77.362017` default), `businessHours` (`openTime`, `closeTime`, `daysLabel`, `enabled` driving the live `"Open now / Closed"` IST badge), and optional `socialLinks` (`instagram`, `facebook`, `youtube`).
 
 - **Storefront (`/frontend/.env`):**
@@ -139,6 +138,6 @@ cd admin && npm run build
 
 ## 7. Deployment
 
-- **Backend (Render / Railway):** Deploy `/backend` (`npm install && npm run build`, start `npm start`). Set `NODE_ENV=production`, `CLIENT_URL=https://yourdomain.com`, `ADMIN_URL=https://admin.yourdomain.com`, `MONGODB_URI`, `JWT_SECRET`, `OTP_HMAC_SECRET`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `MAIL_FROM_NAME`, and `CLOUDINARY_*`. (Render Free blocks outbound SMTP ports 25/465/587, so production uses the Resend HTTPS API.)
+- **Backend (Render / Railway):** Deploy `/backend` (`npm install && npm run build`, start `npm start`). Set `NODE_ENV=production`, `CLIENT_URL=https://yourdomain.com`, `ADMIN_URL=https://admin.yourdomain.com`, `MONGODB_URI`, `JWT_SECRET`, `OTP_HMAC_SECRET`, `GMAIL_SCRIPT_URL`, `GMAIL_SCRIPT_SECRET`, and `CLOUDINARY_*`. (Render Free blocks outbound SMTP ports 25/465/587, so production uses the deployed Google Apps Script Web App over HTTPS.)
 - **Storefront (Vercel / Netlify):** Deploy `/frontend` (`npm run build`, output `dist`, `VITE_API_BASE_URL=https://api.yourdomain.com/api`). Includes `vercel.json` and `_redirects`.
 - **Admin Portal (Vercel / Netlify):** Deploy `/admin` as a **separate** project/subdomain (`admin.yourdomain.com`, `npm run build`, output `dist`, `VITE_API_BASE_URL=https://api.yourdomain.com/api`, `VITE_STOREFRONT_URL=https://yourdomain.com`). Includes `vercel.json` and `_redirects`.

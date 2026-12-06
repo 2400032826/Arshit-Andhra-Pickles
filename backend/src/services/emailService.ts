@@ -8,7 +8,7 @@ export interface SendOtpEmailParams {
   otp: string;
 }
 
-export type EmailProvider = 'resend' | 'smtp';
+export type EmailProvider = 'apps_script' | 'smtp';
 
 interface EmailErrorLike {
   status?: unknown;
@@ -22,61 +22,69 @@ interface EmailErrorLike {
   };
 }
 
-interface MailPayload {
-  to: string;
-  subject: string;
-  text: string;
-  html?: string;
-  replyTo?: string;
-  attachments?: Array<{
-    filename: string;
-    path: string;
-    cid: string;
-  }>;
+interface AppsScriptResponseBody {
+  success?: unknown;
+  ok?: unknown;
+  status?: unknown;
+  error?: unknown;
+  message?: unknown;
+  code?: unknown;
 }
 
 const REQUEST_TIMEOUT_MS = 10000;
+const MAX_REDIRECT_HOPS = 5;
 
 export const resolveEmailProvider = (): EmailProvider => {
   if (env.isProd) {
-    return 'resend';
+    return 'apps_script';
   }
-  if (env.emailProvider === 'resend') {
-    return 'resend';
+  if (env.emailProvider === 'apps_script' || env.emailProvider === 'google_apps_script') {
+    return 'apps_script';
   }
   if (env.emailProvider === 'smtp') {
     return 'smtp';
   }
-  return env.resend.apiKey ? 'resend' : 'smtp';
+  return env.gmailScript.url ? 'apps_script' : 'smtp';
 };
 
-const formatSender = (fromName: string, fromEmail: string): string => {
-  if (fromEmail.includes('<') && fromEmail.includes('>')) {
-    return fromEmail;
+const sanitizeLogMessage = (rawMessage: string, extras: string[] = []): string => {
+  let cleaned = rawMessage.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]');
+  const sensitiveValues = [env.gmailScript.secret, env.smtp.pass, ...extras].filter(
+    (v): v is string => Boolean(v && v.length > 0)
+  );
+  for (const secret of sensitiveValues) {
+    cleaned = cleaned.split(secret).join('[redacted]');
   }
-  return `"${fromName}" <${fromEmail}>`;
+  return cleaned;
 };
 
-const logEmailError = (context: string, err: unknown): void => {
+const logEmailError = (context: string, err: unknown, extras: string[] = []): void => {
   const emailErr = (err && typeof err === 'object' ? err : {}) as EmailErrorLike;
   const derivedCode =
     emailErr.code ??
     emailErr.cause?.code ??
     (emailErr.name === 'AbortError' ? 'ETIMEDOUT' : undefined);
 
+  const rawMsg =
+    typeof emailErr.message === 'string' && emailErr.message
+      ? emailErr.message
+      : err instanceof Error
+        ? err.message
+        : String(err);
+
   console.error(context, {
     ...(emailErr.status !== undefined ? { status: emailErr.status } : {}),
     code: derivedCode,
     ...(emailErr.command !== undefined ? { command: emailErr.command } : {}),
     ...(emailErr.responseCode !== undefined ? { responseCode: emailErr.responseCode } : {}),
-    message: emailErr.message || (err instanceof Error ? err.message : String(err)),
+    message: sanitizeLogMessage(rawMsg, extras),
   });
 };
 
 const getSmtpTransporter = () => {
   if (!env.smtp.user || !env.smtp.pass) {
     throw new Error(
-      'Local SMTP email service is not configured. Please set SMTP_USER and SMTP_PASS (or configure RESEND_API_KEY and RESEND_FROM_EMAIL).'
+      'Local SMTP email service is not configured. Please set SMTP_USER and SMTP_PASS (or configure GMAIL_SCRIPT_URL and GMAIL_SCRIPT_SECRET).'
     );
   }
 
@@ -94,66 +102,138 @@ const getSmtpTransporter = () => {
   });
 };
 
-const sendViaResend = async (payload: MailPayload): Promise<void> => {
-  if (!env.resend.apiKey || !env.resend.fromEmail) {
-    throw new Error(
-      'Email service is not configured. Please set RESEND_API_KEY and RESEND_FROM_EMAIL on the server.'
+const isRedirectStatus = (status: number): boolean =>
+  status >= 300 && status < 400;
+
+const parseAppsScriptJson = (rawText: string, status: number): AppsScriptResponseBody => {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw Object.assign(
+      new Error(`Google Apps Script returned an empty response (HTTP ${status}).`),
+      { status, code: 'APPS_SCRIPT_INVALID_RESPONSE', responseCode: status }
     );
   }
 
-  if (!env.resend.apiUrl.startsWith('https://')) {
-    throw new Error('RESEND_API_URL must use HTTPS.');
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Not a JSON object');
+    }
+    return parsed as AppsScriptResponseBody;
+  } catch {
+    throw Object.assign(
+      new Error(`Google Apps Script returned a non-JSON response (HTTP ${status}).`),
+      { status, code: 'APPS_SCRIPT_INVALID_RESPONSE', responseCode: status }
+    );
+  }
+};
+
+const isConfirmedSuccess = (body: AppsScriptResponseBody): boolean => {
+  if (body.success === true || body.ok === true) return true;
+  if (typeof body.status === 'string') {
+    const normalized = body.status.trim().toLowerCase();
+    return normalized === 'ok' || normalized === 'success';
+  }
+  return false;
+};
+
+const sendOtpViaAppsScript = async ({ toEmail, otp }: SendOtpEmailParams): Promise<void> => {
+  const scriptUrl = env.gmailScript.url;
+  const scriptSecret = env.gmailScript.secret;
+
+  if (!scriptUrl || !scriptSecret) {
+    throw new Error(
+      'Email service is not configured. Please set GMAIL_SCRIPT_URL and GMAIL_SCRIPT_SECRET on the server.'
+    );
+  }
+
+  if (!scriptUrl.startsWith('https://')) {
+    throw new Error('GMAIL_SCRIPT_URL must use HTTPS.');
   }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const response = await fetch(env.resend.apiUrl, {
+    // Google Apps Script responds to POST /exec with a 302 redirect to script.googleusercontent.com;
+    // follow redirects via GET to retrieve the JSON confirmation, and never treat a redirect alone as success.
+    let response = await fetch(scriptUrl, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${env.resend.apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: formatSender(env.resend.fromName, env.resend.fromEmail),
-        to: [payload.to],
-        subject: payload.subject,
-        text: payload.text,
-        ...(payload.html ? { html: payload.html } : {}),
-        ...(payload.replyTo ? { reply_to: payload.replyTo } : {}),
+        secret: scriptSecret,
+        email: toEmail,
+        otp,
       }),
+      redirect: 'follow',
       signal: controller.signal,
     });
 
-    if (!response.ok) {
-      let apiErrorName = 'RESEND_API_ERROR';
-      let apiErrorMessage = response.statusText || `HTTP ${response.status}`;
-
-      try {
-        const errorJson = (await response.json()) as {
-          name?: unknown;
-          message?: unknown;
-        };
-        if (typeof errorJson?.name === 'string' && errorJson.name.trim()) {
-          apiErrorName = errorJson.name.trim();
-        }
-        if (typeof errorJson?.message === 'string' && errorJson.message.trim()) {
-          apiErrorMessage = errorJson.message.trim();
-        }
-      } catch {
-        // Ignore non-JSON error body; status & statusText are preserved safely
+    let hops = 0;
+    while (isRedirectStatus(response.status) && hops < MAX_REDIRECT_HOPS) {
+      const location = response.headers?.get('location');
+      if (!location) {
+        break;
       }
+      const nextUrl = new URL(location, scriptUrl).toString();
+      if (!nextUrl.startsWith('https://')) {
+        throw Object.assign(
+          new Error('Google Apps Script redirect target must use HTTPS.'),
+          { status: response.status, code: 'APPS_SCRIPT_INSECURE_REDIRECT', responseCode: response.status }
+        );
+      }
+      response = await fetch(nextUrl, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      hops += 1;
+    }
 
-      throw Object.assign(new Error(apiErrorMessage), {
+    if (isRedirectStatus(response.status)) {
+      throw Object.assign(
+        new Error(`Google Apps Script did not resolve redirect to JSON confirmation (HTTP ${response.status}).`),
+        { status: response.status, code: 'APPS_SCRIPT_UNRESOLVED_REDIRECT', responseCode: response.status }
+      );
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      throw Object.assign(
+        new Error(`Google Apps Script rejected request as unauthorized (HTTP ${response.status}).`),
+        { status: response.status, code: 'APPS_SCRIPT_UNAUTHORIZED', responseCode: response.status }
+      );
+    }
+
+    const rawBody = typeof response.text === 'function' ? await response.text() : '';
+    const parsed = parseAppsScriptJson(rawBody, response.status);
+
+    if (!response.ok || !isConfirmedSuccess(parsed)) {
+      const rawErrorMsg =
+        (typeof parsed.error === 'string' && parsed.error.trim()) ||
+        (typeof parsed.message === 'string' && parsed.message.trim()) ||
+        response.statusText ||
+        `Apps Script email delivery failed (HTTP ${response.status})`;
+
+      const isUnauthorized =
+        response.status === 401 ||
+        response.status === 403 ||
+        /unauthori[sz]ed|forbidden|invalid secret/i.test(rawErrorMsg);
+
+      const errorCode =
+        (typeof parsed.code === 'string' && parsed.code.trim()) ||
+        (isUnauthorized ? 'APPS_SCRIPT_UNAUTHORIZED' : 'APPS_SCRIPT_SEND_FAILED');
+
+      throw Object.assign(new Error(rawErrorMsg), {
         status: response.status,
-        code: apiErrorName,
+        code: errorCode,
         responseCode: response.status,
       });
     }
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw Object.assign(new Error('Resend API request timed out after 10 seconds.'), {
+      throw Object.assign(new Error('Google Apps Script request timed out after 10 seconds.'), {
         code: 'ETIMEDOUT',
       });
     }
@@ -163,49 +243,16 @@ const sendViaResend = async (payload: MailPayload): Promise<void> => {
   }
 };
 
-const sendViaSmtp = async (payload: MailPayload): Promise<void> => {
-  const transporter = getSmtpTransporter();
-  await transporter.sendMail({
-    from: formatSender(env.smtp.fromName, env.smtp.user),
-    to: payload.to,
-    ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
-    subject: payload.subject,
-    text: payload.text,
-    ...(payload.html ? { html: payload.html } : {}),
-    ...(payload.attachments ? { attachments: payload.attachments } : {}),
-  });
-};
-
-const dispatchMail = async (payload: MailPayload, errorContext: string): Promise<void> => {
-  const provider = resolveEmailProvider();
-  try {
-    if (provider === 'resend') {
-      await sendViaResend(payload);
-    } else {
-      await sendViaSmtp(payload);
-    }
-  } catch (err) {
-    logEmailError(errorContext, err);
-    throw err;
-  }
-};
-
-const buildOtpEmailContent = (otp: string, provider: EmailProvider) => {
+const buildSmtpOtpEmailContent = (otp: string) => {
   const logoPath = path.resolve(
     __dirname,
     '../../../frontend/public/images/brand-logo.png'
   );
-  const hasLogoFile = provider === 'smtp' && fs.existsSync(logoPath);
-  const hostedLogoUrl =
-    provider === 'resend' && env.clientUrl.startsWith('https://')
-      ? `${env.clientUrl}/images/brand-logo-sm.png`
-      : '';
+  const hasLogoFile = fs.existsSync(logoPath);
 
   const logoBlock = hasLogoFile
     ? `<img src="cid:aap-brand-logo" alt="Arshit Andhra Pickles" style="height:72px;width:auto;border-radius:8px;display:block;margin:0 auto 12px;" />`
-    : hostedLogoUrl
-      ? `<img src="${hostedLogoUrl}" alt="Arshit Andhra Pickles" style="height:72px;width:auto;border-radius:8px;display:block;margin:0 auto 12px;" />`
-      : '';
+    : '';
 
   const subject = 'Your Arshit Andhra Pickles verification code';
 
@@ -280,25 +327,45 @@ const buildOtpEmailContent = (otp: string, provider: EmailProvider) => {
   };
 };
 
+const sendOtpViaSmtp = async ({ toEmail, otp }: SendOtpEmailParams): Promise<void> => {
+  const transporter = getSmtpTransporter();
+  const content = buildSmtpOtpEmailContent(otp);
+  await transporter.sendMail({
+    from: `"${env.smtp.fromName}" <${env.smtp.user}>`,
+    to: toEmail,
+    subject: content.subject,
+    text: content.text,
+    html: content.html,
+    attachments: content.attachments,
+  });
+};
+
 export const emailService = {
   isConfigured(): boolean {
-    if (resolveEmailProvider() === 'resend') {
-      return Boolean(env.resend.apiKey && env.resend.fromEmail);
+    if (resolveEmailProvider() === 'apps_script') {
+      return Boolean(env.gmailScript.url.startsWith('https://') && env.gmailScript.secret);
     }
     return Boolean(env.smtp.user && env.smtp.pass);
   },
 
   async verifyTransport(): Promise<void> {
     const provider = resolveEmailProvider();
-    if (provider === 'resend') {
-      if (!env.resend.apiKey || !env.resend.fromEmail) {
-        logEmailError('Resend email verification failed:', {
+    if (provider === 'apps_script') {
+      if (!env.gmailScript.url || !env.gmailScript.secret) {
+        logEmailError('Apps Script email verification failed:', {
           code: 'EMAIL_CONFIG_MISSING',
-          message: 'RESEND_API_KEY and RESEND_FROM_EMAIL must be configured.',
+          message: 'GMAIL_SCRIPT_URL and GMAIL_SCRIPT_SECRET must be configured.',
         });
         return;
       }
-      console.log('Email transport ready (Resend HTTPS API)');
+      if (!env.gmailScript.url.startsWith('https://')) {
+        logEmailError('Apps Script email verification failed:', {
+          code: 'EMAIL_CONFIG_INVALID',
+          message: 'GMAIL_SCRIPT_URL must use HTTPS.',
+        });
+        return;
+      }
+      console.log('Email transport ready (Google Apps Script HTTPS)');
       return;
     }
 
@@ -317,17 +384,16 @@ export const emailService = {
 
   async sendOtpEmail({ toEmail, otp }: SendOtpEmailParams): Promise<void> {
     const provider = resolveEmailProvider();
-    const content = buildOtpEmailContent(otp, provider);
-    await dispatchMail(
-      {
-        to: toEmail,
-        subject: content.subject,
-        text: content.text,
-        html: content.html,
-        attachments: content.attachments,
-      },
-      'OTP email send failed:'
-    );
+    try {
+      if (provider === 'apps_script') {
+        await sendOtpViaAppsScript({ toEmail, otp });
+      } else {
+        await sendOtpViaSmtp({ toEmail, otp });
+      }
+    } catch (err) {
+      logEmailError('OTP email send failed:', err, [toEmail, otp]);
+      throw err;
+    }
   },
 
   async sendContactNotificationEmail(params: {
@@ -337,27 +403,30 @@ export const emailService = {
     email: string;
     message: string;
   }): Promise<void> {
-    if (!params.toEmail || !this.isConfigured()) return;
+    if (!params.toEmail || !env.smtp.user || !env.smtp.pass) return;
+    try {
+      const transporter = getSmtpTransporter();
+      const text = [
+        'New Contact Enquiry — Arshit Andhra Pickles',
+        '',
+        `Name: ${params.name}`,
+        `Mobile: ${params.mobile}`,
+        `Email: ${params.email}`,
+        '',
+        'Message:',
+        params.message,
+      ].join('\n');
 
-    const text = [
-      'New Contact Enquiry — Arshit Andhra Pickles',
-      '',
-      `Name: ${params.name}`,
-      `Mobile: ${params.mobile}`,
-      `Email: ${params.email}`,
-      '',
-      'Message:',
-      params.message,
-    ].join('\n');
-
-    await dispatchMail(
-      {
+      await transporter.sendMail({
+        from: `"${env.smtp.fromName}" <${env.smtp.user}>`,
         to: params.toEmail,
         replyTo: params.email,
         subject: `New Enquiry from ${params.name} — Arshit Andhra Pickles`,
         text,
-      },
-      'Contact notification email send failed:'
-    );
+      });
+    } catch (err) {
+      logEmailError('Contact notification email send failed:', err, [params.toEmail, params.email]);
+      throw err;
+    }
   },
 };

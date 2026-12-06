@@ -447,12 +447,14 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
   it('keeps local development SMTP email working with 10s timeouts, startup verify(), and safe 503 error logging', async () => {
     const prevUser = env.smtp.user;
     const prevPass = env.smtp.pass;
-    const prevResendKey = env.resend.apiKey;
+    const prevScriptUrl = env.gmailScript.url;
+    const prevScriptSecret = env.gmailScript.secret;
     const prevProvider = env.emailProvider;
     const prevIsProd = env.isProd;
     env.isProd = false;
     env.emailProvider = 'auto';
-    env.resend.apiKey = '';
+    env.gmailScript.url = '';
+    env.gmailScript.secret = '';
     env.smtp.user = 'sender@arshitpickles.test';
     env.smtp.pass = 'SuperSecretSmtpAppPassword123';
 
@@ -522,7 +524,8 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
       consoleErrorSpy.mockRestore();
       env.smtp.user = prevUser;
       env.smtp.pass = prevPass;
-      env.resend.apiKey = prevResendKey;
+      env.gmailScript.url = prevScriptUrl;
+      env.gmailScript.secret = prevScriptSecret;
       env.emailProvider = prevProvider;
       env.isProd = prevIsProd;
     }
@@ -585,110 +588,180 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
     }
   });
 
-  it('uses Resend HTTPS API in production, preserves OTP verification flow, and logs API errors safely without secrets or OTPs', async () => {
+  it('sends production OTP emails via Google Apps Script HTTPS (handling redirects + JSON confirmation) and safely rejects unauthorized, network, redirect-only, and failed delivery responses', async () => {
     const prevIsProd = env.isProd;
     const prevProvider = env.emailProvider;
-    const prevResendKey = env.resend.apiKey;
-    const prevFromEmail = env.resend.fromEmail;
+    const prevScriptUrl = env.gmailScript.url;
+    const prevScriptSecret = env.gmailScript.secret;
     const prevSmtpPass = env.smtp.pass;
+
+    const testScriptUrl =
+      'https://script.google.com/macros/s/test-deployment-id/exec';
+    const testSecret = 'apps_script_super_secret_token_2026';
 
     env.isProd = true;
     env.emailProvider = 'auto';
-    env.resend.apiKey = 're_test_secret_api_key_999';
-    env.resend.fromEmail = 'orders@arshitpickles.com';
-    // Even if SMTP credentials exist, production must use Resend HTTPS API (ports 25/465/587 blocked on Render Free)
+    env.gmailScript.url = testScriptUrl;
+    env.gmailScript.secret = testSecret;
+    // Production must ignore SMTP credentials and use Google Apps Script HTTPS
     env.smtp.pass = 'ignored_in_production_smtp_pass';
 
     const createTransportSpy = vi.spyOn(nodemailer, 'createTransport');
     const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    let sentPayload: { from?: string; to?: string[]; subject?: string; text?: string; html?: string } = {};
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 're_email_001' }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 403,
-        statusText: 'Forbidden',
-        json: async () => ({
-          statusCode: 403,
-          name: 'validation_error',
-          message: 'You can only send testing emails to your own email address.',
-        }),
-      } as Response);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
     try {
       await emailService.verifyTransport();
-      expect(consoleLogSpy).toHaveBeenCalledWith('Email transport ready (Resend HTTPS API)');
+      expect(consoleLogSpy).toHaveBeenCalledWith('Email transport ready (Google Apps Script HTTPS)');
       expect(createTransportSpy).not.toHaveBeenCalled();
 
-      // 1. Successful OTP request + verification over Resend HTTPS API
-      const resendCustomerEmail = 'resend.customer@gmail.com';
-      await OtpToken.deleteMany({ email: resendCustomerEmail });
+      // 1. Successful delivery across Apps Script 302 redirect -> GET -> JSON { success: true }
+      const customerEmail = 'priya.customer@gmail.com';
+      await OtpToken.deleteMany({ email: customerEmail });
+
+      fetchSpy
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 302,
+          headers: new Headers({
+            location: 'https://script.googleusercontent.com/macros/echo?user_content_key=abc',
+          }),
+          text: async () => '',
+        } as unknown as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ success: true }),
+        } as unknown as Response);
 
       const okReq = await request(app)
         .post('/api/auth/request-otp')
-        .send({ email: resendCustomerEmail });
+        .send({ email: customerEmail });
       expect(okReq.status).toBe(200);
       expect(okReq.body.success).toBe(true);
       expect(createTransportSpy).not.toHaveBeenCalled();
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-      const [fetchUrl, fetchInit] = fetchSpy.mock.calls[0];
-      expect(String(fetchUrl)).toBe('https://api.resend.com/emails');
-      expect((fetchInit as RequestInit).method).toBe('POST');
-      expect((fetchInit as RequestInit).headers).toEqual({
-        Authorization: 'Bearer re_test_secret_api_key_999',
+      const [postUrl, postInit] = fetchSpy.mock.calls[0];
+      expect(String(postUrl)).toBe(testScriptUrl);
+      expect((postInit as RequestInit).method).toBe('POST');
+      expect((postInit as RequestInit).redirect).toBe('follow');
+      expect((postInit as RequestInit).headers).toEqual({
         'Content-Type': 'application/json',
       });
-      sentPayload = JSON.parse(String((fetchInit as RequestInit).body));
-      expect(sentPayload.from).toBe('"Arshit Andhra Pickles" <orders@arshitpickles.com>');
-      expect(sentPayload.to).toEqual([resendCustomerEmail]);
-      const otpMatch = String(sentPayload.text).match(/\b(\d{6})\b/);
-      expect(otpMatch).toBeTruthy();
+      const postedBody = JSON.parse(String((postInit as RequestInit).body));
+      expect(postedBody.secret).toBe(testSecret);
+      expect(postedBody.email).toBe(customerEmail);
+      expect(postedBody.otp).toMatch(/^\d{6}$/);
+
+      const [redirectUrl, redirectInit] = fetchSpy.mock.calls[1];
+      expect(String(redirectUrl)).toBe(
+        'https://script.googleusercontent.com/macros/echo?user_content_key=abc'
+      );
+      expect((redirectInit as RequestInit).method).toBe('GET');
 
       const verifyRes = await request(app)
         .post('/api/auth/verify-otp')
-        .send({ email: resendCustomerEmail, otp: otpMatch![1] });
+        .send({ email: customerEmail, otp: postedBody.otp });
       expect(verifyRes.status).toBe(200);
-      expect(verifyRes.body.customer.email).toBe(resendCustomerEmail);
+      expect(verifyRes.body.customer.email).toBe(customerEmail);
 
-      // 2. Resend HTTPS API error logs safely without OTP/API key/body and returns 503 EMAIL_SEND_FAILED
-      const failEmail = 'resend.fail@gmail.com';
-      await OtpToken.deleteMany({ email: failEmail });
+      // 2. Redirect alone without JSON confirmation must NOT report delivery success
+      const redirectOnlyEmail = 'redirect.only@gmail.com';
+      await OtpToken.deleteMany({ email: redirectOnlyEmail });
+      fetchSpy.mockResolvedValueOnce({
+        ok: false,
+        status: 302,
+        headers: new Headers(),
+        text: async () => '',
+      } as unknown as Response);
 
-      const errRes = await request(app)
+      const redirectFailRes = await request(app)
         .post('/api/auth/request-otp')
-        .send({ email: failEmail });
-      expect(errRes.status).toBe(503);
-      expect(errRes.body.success).toBe(false);
-      expect(errRes.body.code).toBe('EMAIL_SEND_FAILED');
-      expect(errRes.body.message).toContain('Unable to send verification email');
-      expect(await OtpToken.findOne({ email: failEmail })).toBeNull();
+        .send({ email: redirectOnlyEmail });
+      expect(redirectFailRes.status).toBe(503);
+      expect(redirectFailRes.body.code).toBe('EMAIL_SEND_FAILED');
+      expect(await OtpToken.findOne({ email: redirectOnlyEmail })).toBeNull();
 
-      expect(consoleErrorSpy).toHaveBeenCalledWith('OTP email send failed:', {
-        status: 403,
-        code: 'validation_error',
-        responseCode: 403,
-        message: 'You can only send testing emails to your own email address.',
+      // 3. Unauthorized Apps Script response ({ success: false, error: 'Unauthorized' })
+      const unauthEmail = 'unauth.test@gmail.com';
+      await OtpToken.deleteMany({ email: unauthEmail });
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            success: false,
+            error: `Unauthorized for ${unauthEmail} with ${testSecret}`,
+          }),
+      } as unknown as Response);
+
+      const unauthRes = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ email: unauthEmail });
+      expect(unauthRes.status).toBe(503);
+      expect(unauthRes.body.code).toBe('EMAIL_SEND_FAILED');
+      expect(await OtpToken.findOne({ email: unauthEmail })).toBeNull();
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'OTP email send failed:',
+        expect.objectContaining({
+          code: 'APPS_SCRIPT_UNAUTHORIZED',
+        })
+      );
+
+      // 4. Network error (e.g. ECONNREFUSED)
+      const netErrEmail = 'network.err@gmail.com';
+      await OtpToken.deleteMany({ email: netErrEmail });
+      const netErr = Object.assign(new Error(`connect ECONNREFUSED (${netErrEmail})`), {
+        code: 'ECONNREFUSED',
       });
-      const serializedErrors = JSON.stringify(consoleErrorSpy.mock.calls);
-      expect(serializedErrors).not.toContain('re_test_secret_api_key_999');
-      expect(serializedErrors).not.toContain('Traditional Taste');
+      fetchSpy.mockRejectedValueOnce(netErr);
 
-      // 3. Missing Resend config in production fails with 503 EMAIL_SEND_FAILED without trying SMTP
-      env.resend.apiKey = '';
+      const netRes = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ email: netErrEmail });
+      expect(netRes.status).toBe(503);
+      expect(netRes.body.code).toBe('EMAIL_SEND_FAILED');
+      expect(await OtpToken.findOne({ email: netErrEmail })).toBeNull();
+
+      // 5. Failed email delivery reported in JSON ({ success: false, error: '...' })
+      const failedEmail = 'failed.delivery@gmail.com';
+      await OtpToken.deleteMany({ email: failedEmail });
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            success: false,
+            error: `MailApp limit reached sending to ${failedEmail}`,
+          }),
+      } as unknown as Response);
+
+      const failedDeliveryRes = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ email: failedEmail });
+      expect(failedDeliveryRes.status).toBe(503);
+      expect(failedDeliveryRes.body.code).toBe('EMAIL_SEND_FAILED');
+      expect(await OtpToken.findOne({ email: failedEmail })).toBeNull();
+
+      // Verify logs never expose OTPs, secret, or any customer email address
+      const serializedLogs = JSON.stringify(consoleErrorSpy.mock.calls);
+      expect(serializedLogs).not.toContain(testSecret);
+      expect(serializedLogs).not.toContain(postedBody.otp);
+      expect(serializedLogs).not.toContain(unauthEmail);
+      expect(serializedLogs).not.toContain(netErrEmail);
+      expect(serializedLogs).not.toContain(failedEmail);
+
+      // 6. Missing Apps Script config in production fails safely without touching SMTP
+      env.gmailScript.secret = '';
       const missingConfigRes = await request(app)
         .post('/api/auth/request-otp')
-        .send({ email: 'missing.config@gmail.com' });
+        .send({ email: 'missing.script@gmail.com' });
       expect(missingConfigRes.status).toBe(503);
       expect(missingConfigRes.body.code).toBe('EMAIL_SEND_FAILED');
-      expect(missingConfigRes.body.message).toContain('RESEND_API_KEY');
+      expect(missingConfigRes.body.message).toContain('GMAIL_SCRIPT_URL');
       expect(createTransportSpy).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
@@ -697,8 +770,8 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
       consoleErrorSpy.mockRestore();
       env.isProd = prevIsProd;
       env.emailProvider = prevProvider;
-      env.resend.apiKey = prevResendKey;
-      env.resend.fromEmail = prevFromEmail;
+      env.gmailScript.url = prevScriptUrl;
+      env.gmailScript.secret = prevScriptSecret;
       env.smtp.pass = prevSmtpPass;
     }
   });
