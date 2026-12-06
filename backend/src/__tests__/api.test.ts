@@ -1,0 +1,444 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import request from 'supertest';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { createApp } from '../app';
+import { connectDB, disconnectDB } from '../config/db';
+import { seedDefaults } from '../scripts/seedData';
+import { emailService } from '../services/emailService';
+import { OtpToken } from '../models/OtpToken';
+import { Customer } from '../models/Customer';
+import { Product } from '../models/Product';
+import { CustomizationOption } from '../models/CustomizationOption';
+
+let mongoServer: MongoMemoryServer;
+const app = createApp();
+
+let lastCapturedOtp = '';
+const otpSpy = vi
+  .spyOn(emailService, 'sendOtpEmail')
+  .mockImplementation(async ({ otp }) => {
+    lastCapturedOtp = otp;
+  });
+
+beforeAll(async () => {
+  mongoServer = await MongoMemoryServer.create();
+  await connectDB(mongoServer.getUri());
+  await seedDefaults({
+    email: 'owner@arshitpickles.test',
+    password: 'TestPassword@123',
+    name: 'Test Owner',
+  });
+});
+
+afterAll(async () => {
+  otpSpy.mockRestore();
+  await disconnectDB();
+  if (mongoServer) {
+    await mongoServer.stop();
+  }
+});
+
+describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data, Admin)', () => {
+  let adminCookie = '';
+  let customerCookie = '';
+  let secondCustomerCookie = '';
+  let categoryId = '';
+  let activeProductId = '';
+  let inactiveProductId = '';
+  let spiceOptionId = '';
+  let oilOptionId = '';
+  let createdOrderNumber = '';
+  let createdOrderId = '';
+
+  it('seeds zero demo products/offers/testimonials and only defaults', async () => {
+    const [settingsRes, catRes, prodRes, custRes] = await Promise.all([
+      request(app).get('/api/storefront/settings'),
+      request(app).get('/api/categories'),
+      request(app).get('/api/products'),
+      request(app).get('/api/customizations/active'),
+    ]);
+
+    expect(settingsRes.status).toBe(200);
+    expect(settingsRes.body.whatsappNumber).toBe('8884479045');
+    expect(settingsRes.body.testimonials).toEqual([]);
+    expect(settingsRes.body.banners).toEqual([]);
+    expect(settingsRes.body.trustClaims).toEqual([]);
+
+    expect(catRes.status).toBe(200);
+    expect(catRes.body.categories.length).toBe(9);
+    categoryId = catRes.body.categories[0]._id;
+
+    expect(prodRes.status).toBe(200);
+    expect(prodRes.body.products).toEqual([]); // No demo products!
+
+    const spice = custRes.body.customizations.find((c: { key: string }) => c.key === 'spice-level');
+    const oil = custRes.body.customizations.find((c: { key: string }) => c.key === 'oil-preference');
+    expect(spice).toBeDefined();
+    expect(oil).toBeDefined();
+    spiceOptionId = spice._id;
+    oilOptionId = oil._id;
+  });
+
+  it('logs in admin, creates active & inactive products, and enforces lockout after 5 bad attempts', async () => {
+    const loginRes = await request(app)
+      .post('/api/admin/login')
+      .send({ email: 'owner@arshitpickles.test', password: 'TestPassword@123' });
+    expect(loginRes.status).toBe(200);
+    adminCookie = loginRes.headers['set-cookie'][0];
+    expect(adminCookie).toContain('HttpOnly');
+
+    // Create active product
+    const prodRes = await request(app)
+      .post('/api/admin/products')
+      .set('Cookie', adminCookie)
+      .send({
+        name: 'Authentic Mango Avakai',
+        category: categoryId,
+        foodType: 'VEG',
+        shortDescription: 'Traditional homemade Andhra mango pickle.',
+        description: 'Crafted with raw mangoes, mustard powder, and Guntur chilli.',
+        ingredients: ['Raw Mango', 'Mustard', 'Guntur Chilli'],
+        spiceLevel: 'Spicy',
+        packSizes: [
+          { label: '250g', weightGrams: 250, originalPrice: 180, offerPrice: 150 },
+          { label: '500g', weightGrams: 500, originalPrice: 340, offerPrice: 290 },
+        ],
+        trackStock: true,
+        stockQuantity: 10,
+        bestSeller: true,
+        active: true,
+      });
+    expect(prodRes.status).toBe(201);
+    activeProductId = prodRes.body.product._id;
+
+    // Create inactive product
+    const inactiveRes = await request(app)
+      .post('/api/admin/products')
+      .set('Cookie', adminCookie)
+      .send({
+        name: 'Out of Season Pickle',
+        category: categoryId,
+        foodType: 'VEG',
+        shortDescription: 'Currently inactive pickle.',
+        description: 'Currently unavailable seasonal batch.',
+        packSizes: [{ label: '250g', originalPrice: 150, offerPrice: 140 }],
+        active: false,
+      });
+    expect(inactiveRes.status).toBe(201);
+    inactiveProductId = inactiveRes.body.product._id;
+  });
+
+  it('handles customer Email OTP request, hashing, cooldown, wrong attempts, expiry, and verification', async () => {
+    // Reject disposable email
+    const dispRes = await request(app)
+      .post('/api/auth/request-otp')
+      .send({ email: 'spam@mailinator.com' });
+    expect(dispRes.status).toBe(400);
+
+    // Valid OTP request
+    const reqRes = await request(app)
+      .post('/api/auth/request-otp')
+      .send({ email: '  Kiran.Customer@gmail.com  ' });
+    expect(reqRes.status).toBe(200);
+    expect(reqRes.body.success).toBe(true);
+    expect(lastCapturedOtp).toMatch(/^\d{6}$/);
+
+    // Verify stored token uses hash, NOT plain OTP
+    const storedToken = await OtpToken.findOne({ email: 'kiran.customer@gmail.com' });
+    expect(storedToken).toBeTruthy();
+    expect(storedToken!.hash).not.toBe(lastCapturedOtp);
+    expect(storedToken!.hash.length).toBe(64);
+
+    // Enforce 60s resend cooldown
+    const cooldownRes = await request(app)
+      .post('/api/auth/request-otp')
+      .send({ email: 'kiran.customer@gmail.com' });
+    expect(cooldownRes.status).toBe(429);
+
+    // Wrong OTP 5 times invalidates token
+    for (let i = 0; i < 5; i++) {
+      const badOtp = lastCapturedOtp === '000000' ? '111111' : '000000';
+      const wrongRes = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({ email: 'kiran.customer@gmail.com', otp: badOtp });
+      expect(wrongRes.status).toBe(400);
+    }
+    const tokenAfter5 = await OtpToken.findOne({ email: 'kiran.customer@gmail.com' });
+    expect(tokenAfter5).toBeNull();
+
+    // Bypass cooldown in DB for second OTP request to test expiry + valid login
+    await OtpToken.deleteMany({ email: 'kiran.customer@gmail.com' });
+    await request(app)
+      .post('/api/auth/request-otp')
+      .send({ email: 'kiran.customer@gmail.com' });
+    const expiredOtp = lastCapturedOtp;
+    await OtpToken.updateOne(
+      { email: 'kiran.customer@gmail.com' },
+      { $set: { expiresAt: new Date(Date.now() - 1000) } }
+    );
+    const expRes = await request(app)
+      .post('/api/auth/verify-otp')
+      .send({ email: 'kiran.customer@gmail.com', otp: expiredOtp });
+    expect(expRes.status).toBe(400);
+
+    // Fresh OTP request & valid verification
+    await OtpToken.deleteMany({ email: 'kiran.customer@gmail.com' });
+    await request(app)
+      .post('/api/auth/request-otp')
+      .send({ email: 'kiran.customer@gmail.com' });
+    const goodOtp = lastCapturedOtp;
+
+    const verifyRes = await request(app)
+      .post('/api/auth/verify-otp')
+      .send({ email: 'kiran.customer@gmail.com', otp: goodOtp });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.customer.email).toBe('kiran.customer@gmail.com');
+    customerCookie = verifyRes.headers['set-cookie'][0];
+    expect(customerCookie).toContain('HttpOnly');
+
+    // Single-use: reusing same OTP fails
+    const reuseRes = await request(app)
+      .post('/api/auth/verify-otp')
+      .send({ email: 'kiran.customer@gmail.com', otp: goodOtp });
+    expect(reuseRes.status).toBe(400);
+
+    // Customer created in DB
+    const dbCust = await Customer.findOne({ email: 'kiran.customer@gmail.com' });
+    expect(dbCust).toBeTruthy();
+
+    // GET /api/auth/me works
+    const meRes = await request(app).get('/api/auth/me').set('Cookie', customerCookie);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.customer.email).toBe('kiran.customer@gmail.com');
+  });
+
+  it('rejects unauthenticated order, invalid mobile/PIN with field errors, inactive product, and creates valid order ignoring tampered client fields', async () => {
+    // 1. Unauthenticated order blocked
+    const unauthRes = await request(app).post('/api/orders').send({});
+    expect(unauthRes.status).toBe(401);
+
+    // 2. Invalid mobile returns structured { success: false, message, errors: [{ field, message }] }
+    const badMobileRes = await request(app)
+      .post('/api/orders')
+      .set('Cookie', customerCookie)
+      .set('X-Idempotency-Key', 'idem-bad-mobile-001')
+      .send({
+        customer: {
+          fullName: 'Kiran Rao',
+          mobile: '12345',
+          addressLine: '12-4-56 MG Road',
+          villageOrCity: 'Guntur',
+          district: 'Guntur',
+          state: 'Andhra Pradesh',
+          pinCode: '522001',
+        },
+        items: [{ productId: activeProductId, packSizeLabel: '250g', quantity: 1 }],
+        paymentMethod: 'COD',
+      });
+    expect(badMobileRes.status).toBe(400);
+    expect(badMobileRes.body.success).toBe(false);
+    expect(badMobileRes.body.errors[0].field).toBe('customer.mobile');
+
+    // 3. Invalid PIN returns field error
+    const badPinRes = await request(app)
+      .post('/api/orders')
+      .set('Cookie', customerCookie)
+      .set('X-Idempotency-Key', 'idem-bad-pin-001')
+      .send({
+        customer: {
+          fullName: 'Kiran Rao',
+          mobile: '9876543210',
+          addressLine: '12-4-56 MG Road',
+          villageOrCity: 'Guntur',
+          district: 'Guntur',
+          state: 'Andhra Pradesh',
+          pinCode: '5220',
+        },
+        items: [{ productId: activeProductId, packSizeLabel: '250g', quantity: 1 }],
+        paymentMethod: 'COD',
+      });
+    expect(badPinRes.status).toBe(400);
+    expect(badPinRes.body.errors[0].field).toBe('customer.pinCode');
+
+    // 4. Inactive product rejected with clear message
+    const inactiveRes = await request(app)
+      .post('/api/orders')
+      .set('Cookie', customerCookie)
+      .set('X-Idempotency-Key', 'idem-inactive-001')
+      .send({
+        customer: {
+          fullName: 'Kiran Rao',
+          mobile: '9876543210',
+          addressLine: '12-4-56 MG Road',
+          villageOrCity: 'Guntur',
+          district: 'Guntur',
+          state: 'Andhra Pradesh',
+          pinCode: '522001',
+        },
+        items: [{ productId: inactiveProductId, packSizeLabel: '250g', quantity: 1 }],
+        paymentMethod: 'COD',
+      });
+    expect(inactiveRes.status).toBe(400);
+    expect(inactiveRes.body.message).toContain('inactive');
+
+    // 5. Valid order with +91 mobile normalization, tampered extra fields ignored, server recalculates DB prices
+    const validPayload = {
+      idempotencyKey: 'idem-valid-order-0001',
+      customer: {
+        fullName: 'Kiran Rao',
+        mobile: '+91 98765 43210',
+        addressLine: '12-4-56 MG Road',
+        villageOrCity: 'Guntur',
+        district: 'Guntur',
+        state: 'Andhra Pradesh',
+        pinCode: '522001',
+        deliveryInstructions: '',
+      },
+      items: [
+        {
+          productId: activeProductId,
+          packSizeLabel: '500g',
+          quantity: 2,
+          unitOfferPrice: 1, // tampered client price — must be ignored!
+          selectedCustomizations: [
+            { optionId: spiceOptionId, selectedValues: ['spicy'] },
+            { optionId: oilOptionId, selectedValues: ['groundnut-oil'] },
+          ],
+        },
+      ],
+      paymentMethod: 'COD',
+    };
+
+    const orderRes = await request(app)
+      .post('/api/orders')
+      .set('Cookie', customerCookie)
+      .set('X-Idempotency-Key', 'idem-valid-order-0001')
+      .send(validPayload);
+
+    expect(orderRes.status).toBe(201);
+    expect(orderRes.body.order.orderNumber).toMatch(/^ARP-\d{8}-0001$/);
+    expect(orderRes.body.order.customer.email).toBe('kiran.customer@gmail.com');
+    expect(orderRes.body.order.customer.mobile).toBe('9876543210');
+    // 500g offerPrice (290) + groundnut oil (20) = 310 * 2 = 620, + 60 delivery = 680
+    expect(orderRes.body.order.subtotal).toBe(620);
+    expect(orderRes.body.order.grandTotal).toBe(680);
+    expect(orderRes.body.whatsappUrl).toContain('https://wa.me/918884479045?text=');
+
+    createdOrderNumber = orderRes.body.order.orderNumber;
+    createdOrderId = orderRes.body.order._id;
+
+    // Stock decremented atomically (10 - 2 = 8)
+    const updatedProd = await Product.findById(activeProductId).lean();
+    expect(updatedProd!.stockQuantity).toBe(8);
+
+    // 6. Duplicate idempotency key deduplicates without creating another order
+    const dupRes = await request(app)
+      .post('/api/orders')
+      .set('Cookie', customerCookie)
+      .set('X-Idempotency-Key', 'idem-valid-order-0001')
+      .send(validPayload);
+    expect(dupRes.status).toBe(200);
+    expect(dupRes.body.deduplicated).toBe(true);
+    expect(dupRes.body.order.orderNumber).toBe(createdOrderNumber);
+  });
+
+  it('scopes GET /api/orders/my strictly to the logged-in customer and keeps guest tracking working', async () => {
+    const myRes = await request(app).get('/api/orders/my').set('Cookie', customerCookie);
+    expect(myRes.status).toBe(200);
+    expect(myRes.body.orders.length).toBe(1);
+    expect(myRes.body.orders[0].orderNumber).toBe(createdOrderNumber);
+
+    // Second customer logs in via OTP and sees 0 orders
+    await request(app).post('/api/auth/request-otp').send({ email: 'other@gmail.com' });
+    const verify2 = await request(app)
+      .post('/api/auth/verify-otp')
+      .send({ email: 'other@gmail.com', otp: lastCapturedOtp });
+    secondCustomerCookie = verify2.headers['set-cookie'][0];
+
+    const myRes2 = await request(app).get('/api/orders/my').set('Cookie', secondCustomerCookie);
+    expect(myRes2.status).toBe(200);
+    expect(myRes2.body.orders.length).toBe(0);
+
+    // Guest tracking works with orderNumber + mobile
+    const trackRes = await request(app)
+      .post('/api/orders/track')
+      .send({ orderNumber: createdOrderNumber, mobile: '9876543210' });
+    expect(trackRes.status).toBe(200);
+    expect(trackRes.body.order.orderNumber).toBe(createdOrderNumber);
+  });
+
+  it('allows admin to view verified customers, update order status, and locks admin after repeated failed logins', async () => {
+    const statusRes = await request(app)
+      .patch(`/api/admin/orders/${createdOrderId}/status`)
+      .set('Cookie', adminCookie)
+      .send({ status: 'Confirmed', note: 'Confirmed' });
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.order.status).toBe('Confirmed');
+
+    const custListRes = await request(app)
+      .get('/api/admin/customers')
+      .set('Cookie', adminCookie);
+    expect(custListRes.status).toBe(200);
+    const kiran = custListRes.body.customers.find(
+      (c: { email: string }) => c.email === 'kiran.customer@gmail.com'
+    );
+    expect(kiran).toBeDefined();
+    expect(kiran.orderCount).toBe(1);
+    expect(kiran.totalSpent).toBe(680);
+
+    // Trigger admin lockout after 5 wrong password attempts
+    for (let i = 0; i < 4; i++) {
+      const r = await request(app)
+        .post('/api/admin/login')
+        .send({ email: 'owner@arshitpickles.test', password: 'WrongPassword!' });
+      expect(r.status).toBe(401);
+    }
+    const lockRes = await request(app)
+      .post('/api/admin/login')
+      .send({ email: 'owner@arshitpickles.test', password: 'WrongPassword!' });
+    expect(lockRes.status).toBe(423);
+  });
+
+  it('supports GET /api/auth/session, product suggestions, and contact form with honeypot & admin inbox', async () => {
+    const anonSession = await request(app).get('/api/auth/session');
+    expect(anonSession.status).toBe(200);
+    expect(anonSession.body.authenticated).toBe(false);
+
+    const authSession = await request(app)
+      .get('/api/auth/session')
+      .set('Cookie', customerCookie);
+    expect(authSession.status).toBe(200);
+    expect(authSession.body.authenticated).toBe(true);
+
+    const sugRes = await request(app).get('/api/products/suggest?q=Mango');
+    expect(sugRes.status).toBe(200);
+    expect(sugRes.body.suggestions.length).toBeGreaterThanOrEqual(1);
+
+    // Honeypot trap ignores spam silently
+    const spamRes = await request(app).post('/api/contact').send({
+      name: 'Bot',
+      mobile: '9876543210',
+      email: 'bot@gmail.com',
+      message: 'Spam message',
+      website: 'https://spam.invalid',
+    });
+    expect(spamRes.status).toBe(200);
+
+    // Real contact enquiry saved to DB
+    const contactRes = await request(app).post('/api/contact').send({
+      name: 'Suresh',
+      mobile: '+91 98765 12345',
+      email: 'suresh@gmail.com',
+      message: 'Do you accept festival bulk gift orders?',
+    });
+    expect(contactRes.status).toBe(201);
+
+    const msgListRes = await request(app)
+      .get('/api/admin/messages')
+      .set('Cookie', adminCookie);
+    expect(msgListRes.status).toBe(200);
+    expect(msgListRes.body.messages.length).toBe(1);
+    expect(msgListRes.body.unreadCount).toBe(1);
+    expect(msgListRes.body.messages[0].name).toBe('Suresh');
+  });
+});

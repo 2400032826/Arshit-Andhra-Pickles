@@ -1,0 +1,377 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { Order } from '../models/Order';
+import { Customer } from '../models/Customer';
+import { Product } from '../models/Product';
+import { getNextOrderNumber } from '../models/OrderSequence';
+import { calculateCartFromDB, getOrCreateDefaultSettings } from '../services/pricingService';
+import { buildOrderWhatsAppMessage, buildOrderWhatsAppUrl } from '../utils/whatsapp';
+import { validateBody } from '../middleware/validate';
+import { HttpError } from '../middleware/errorHandler';
+import {
+  CustomerAuthenticatedRequest,
+  requireCustomer,
+} from '../middleware/customerAuth';
+
+const router = Router();
+
+const normalizeIndianMobile = (raw: string): string => {
+  let digits = String(raw || '').replace(/[\s\-()]/g, '');
+  if (digits.startsWith('+91')) digits = digits.slice(3);
+  else if (digits.startsWith('91') && digits.length === 12) digits = digits.slice(2);
+  else if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1);
+  return digits.trim();
+};
+
+const optionalString = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string().trim().optional()
+);
+
+const cartItemSchema = z.object({
+  isCustomRequest: z.boolean().optional().default(false),
+  productId: optionalString,
+  packSizeId: optionalString,
+  packSizeLabel: optionalString,
+  quantity: z.coerce.number().int().min(1, 'Quantity must be at least 1').max(100),
+  selectedCustomizations: z
+    .array(
+      z.object({
+        optionId: optionalString,
+        selectedValues: z.array(z.string()).default([]),
+      })
+    )
+    .optional()
+    .default([]),
+  customRequestDetails: z
+    .object({
+      customName: z.string().trim().min(2).max(140),
+      preferredIngredients: z.string().trim().min(2).max(500),
+      foodType: z.enum(['VEG', 'NON-VEG']),
+      quantityOrWeight: z.string().trim().min(1).max(60),
+      spiceLevel: z.enum(['Mild', 'Medium', 'Spicy']).default('Medium'),
+      instructions: z.preprocess(
+        (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+        z.string().trim().max(500).optional()
+      ),
+    })
+    .nullable()
+    .optional(),
+});
+
+const validateCartSchema = z.object({
+  items: z.array(cartItemSchema).max(50),
+});
+
+const createOrderSchema = z.object({
+  idempotencyKey: optionalString,
+  customer: z.object({
+    fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100),
+    mobile: z.preprocess(
+      (v) => normalizeIndianMobile(String(v || '')),
+      z
+        .string()
+        .regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number (starting with 6-9)')
+    ),
+    addressLine: z
+      .string()
+      .trim()
+      .min(5, 'Complete street/house address is required (min 5 characters)')
+      .max(300),
+    villageOrCity: z.string().trim().min(2, 'Village / City is required').max(100),
+    district: z.string().trim().min(2, 'District is required').max(100),
+    state: z.string().trim().min(2, 'State is required').max(100),
+    pinCode: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, 'Enter a valid 6-digit PIN code'),
+    deliveryInstructions: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.string().trim().max(400).optional()
+    ),
+  }),
+  items: z.array(cartItemSchema).min(1, 'At least one item is required').max(50),
+  paymentMethod: z.enum(['COD', 'UPI']),
+  upiReference: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().max(100).optional()
+  ),
+});
+
+const trackOrderSchema = z.object({
+  orderNumber: z.string().trim().min(5, 'Enter a valid Order Number').max(40),
+  mobile: z.preprocess(
+    (v) => normalizeIndianMobile(String(v || '')),
+    z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit mobile number required')
+  ),
+});
+
+const orderCreateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many order attempts. Please wait a few minutes and try again.',
+  },
+});
+
+const trackingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many tracking requests. Please try again after 15 minutes.',
+  },
+});
+
+// POST /api/cart/validate
+router.post(
+  '/cart/validate',
+  validateBody(validateCartSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const result = await calculateCartFromDB(req.body.items, { checkStock: true });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /api/orders (requires verified customer email OTP session)
+router.post(
+  '/orders',
+  orderCreateLimiter,
+  requireCustomer,
+  validateBody(createOrderSchema),
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const headerKey = req.header('x-idempotency-key')?.trim();
+      const idempotencyKey = headerKey || req.body.idempotencyKey;
+
+      if (!idempotencyKey || idempotencyKey.length < 8) {
+        throw new HttpError(400, 'Missing checkout idempotency key. Please refresh and retry.', [
+          { field: 'idempotencyKey', message: 'Idempotency key is required' },
+        ]);
+      }
+
+      const { customer, items, paymentMethod, upiReference } = req.body;
+      const settings = await getOrCreateDefaultSettings();
+
+      // Check idempotency key to prevent duplicate order submission
+      const existingOrder = await Order.findOne({ idempotencyKey });
+      if (existingOrder) {
+        if (existingOrder.customerId.toString() !== req.customer!.id) {
+          throw new HttpError(409, 'This checkout key belongs to a different session.');
+        }
+        const whatsappUrl = buildOrderWhatsAppUrl(settings.whatsappNumber, existingOrder);
+        const whatsappMessage = buildOrderWhatsAppMessage(existingOrder);
+        res.status(200).json({
+          success: true,
+          order: existingOrder,
+          whatsappUrl,
+          whatsappMessage,
+          deduplicated: true,
+        });
+        return;
+      }
+
+      if (paymentMethod === 'COD' && !settings.paymentConfig.codEnabled) {
+        throw new HttpError(400, 'Cash on Delivery is currently unavailable.', [
+          { field: 'paymentMethod', message: 'Cash on Delivery is disabled' },
+        ]);
+      }
+      if (paymentMethod === 'UPI') {
+        if (!settings.paymentConfig.upiEnabled || !settings.paymentConfig.upiId) {
+          throw new HttpError(400, 'UPI payment is currently not configured.', [
+            { field: 'paymentMethod', message: 'UPI payment is unavailable' },
+          ]);
+        }
+      }
+
+      // Recalculate ALL prices & totals strictly from MongoDB
+      const calculated = await calculateCartFromDB(items, { checkStock: true });
+      if (calculated.errors.length > 0) {
+        throw new HttpError(
+          400,
+          calculated.errors[0],
+          calculated.errors.map((msg) => ({ field: 'items', message: msg }))
+        );
+      }
+      if (calculated.items.length === 0) {
+        throw new HttpError(400, 'No valid items in your order.', [
+          { field: 'items', message: 'Cart has no valid items' },
+        ]);
+      }
+
+      if (
+        settings.minimumOrderAmount > 0 &&
+        !calculated.hasUnconfirmedItems &&
+        calculated.subtotal < settings.minimumOrderAmount
+      ) {
+        throw new HttpError(
+          400,
+          `Minimum order amount is ₹${settings.minimumOrderAmount}.`,
+          [
+            {
+              field: 'items',
+              message: `Minimum order amount is ₹${settings.minimumOrderAmount}`,
+            },
+          ]
+        );
+      }
+
+      // Decrement tracked stock atomically where trackStock is enabled
+      for (const item of calculated.items) {
+        if (!item.isCustomRequest && item.product) {
+          const prod = await Product.findById(item.product);
+          if (prod && prod.trackStock) {
+            const updated = await Product.findOneAndUpdate(
+              { _id: prod._id, stockQuantity: { $gte: item.quantity } },
+              { $inc: { stockQuantity: -item.quantity } },
+              { new: true }
+            );
+            if (!updated) {
+              throw new HttpError(
+                400,
+                `Insufficient stock for ${item.productName}. Please adjust quantity.`,
+                [{ field: 'items', message: `Insufficient stock for ${item.productName}` }]
+              );
+            }
+          }
+        }
+      }
+
+      const orderNumber = await getNextOrderNumber();
+      const paymentStatus = paymentMethod === 'UPI' ? 'Awaiting Verification' : 'Pending';
+
+      // Verified email comes strictly from authenticated session
+      const verifiedEmail = req.customer!.email;
+
+      const order = await Order.create({
+        orderNumber,
+        idempotencyKey,
+        customerId: req.customer!.id,
+        customer: {
+          fullName: customer.fullName,
+          mobile: customer.mobile,
+          email: verifiedEmail,
+          addressLine: customer.addressLine,
+          villageOrCity: customer.villageOrCity,
+          district: customer.district,
+          state: customer.state,
+          pinCode: customer.pinCode,
+          deliveryInstructions: customer.deliveryInstructions,
+        },
+        items: calculated.items,
+        subtotal: calculated.subtotal,
+        discountTotal: calculated.discountTotal,
+        deliveryCharge: calculated.deliveryCharge,
+        grandTotal: calculated.grandTotal,
+        hasUnconfirmedItems: calculated.hasUnconfirmedItems,
+        paymentMethod,
+        paymentStatus,
+        upiReference: paymentMethod === 'UPI' ? upiReference : undefined,
+        status: 'Pending',
+        statusHistory: [
+          {
+            status: 'Pending',
+            timestamp: new Date(),
+            note: 'Order placed online. Awaiting WhatsApp confirmation.',
+            updatedBy: 'Customer',
+          },
+        ],
+      });
+
+      // Keep customer profile enriched with latest name & mobile
+      await Customer.findByIdAndUpdate(req.customer!.id, {
+        name: customer.fullName,
+        mobile: customer.mobile,
+      });
+
+      const whatsappUrl = buildOrderWhatsAppUrl(settings.whatsappNumber, order);
+      const whatsappMessage = buildOrderWhatsAppMessage(order);
+
+      res.status(201).json({
+        success: true,
+        order,
+        whatsappUrl,
+        whatsappMessage,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// GET /api/orders/my (logged-in customer's own orders only)
+router.get(
+  '/orders/my',
+  requireCustomer,
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const orders = await Order.find({ customerId: req.customer!.id })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      const settings = await getOrCreateDefaultSettings();
+      const enriched = orders.map((ord) => ({
+        ...ord,
+        whatsappUrl: buildOrderWhatsAppUrl(settings.whatsappNumber, ord as never),
+      }));
+
+      res.json({
+        success: true,
+        orders: enriched,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /api/orders/track (guest tracking: both orderNumber + mobile must match)
+router.post(
+  '/orders/track',
+  trackingLimiter,
+  validateBody(trackOrderSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const normalizedNumber = req.body.orderNumber.toUpperCase();
+      const mobile = req.body.mobile;
+
+      const order = await Order.findOne({
+        orderNumber: normalizedNumber,
+        'customer.mobile': mobile,
+      })
+        .select(
+          'orderNumber status statusHistory items subtotal discountTotal deliveryCharge grandTotal hasUnconfirmedItems paymentMethod paymentStatus createdAt updatedAt customer.fullName customer.villageOrCity customer.state'
+        )
+        .lean();
+
+      if (!order) {
+        throw new HttpError(
+          404,
+          'No matching order found. Please verify your Order Number and 10-digit Mobile Number.'
+        );
+      }
+
+      const settings = await getOrCreateDefaultSettings();
+
+      res.json({
+        success: true,
+        order,
+        storeWhatsapp: settings.whatsappNumber,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+export default router;

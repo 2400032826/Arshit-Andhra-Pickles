@@ -1,0 +1,97 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-maroon-900: #4A0E17;
+  --color-maroon-700: #6B1220;
+  --color-maroon-600: #8A1B2D;
+  --color-gold-500: #C9A24B;
+  --color-gold-300: #E6CF8F;
+  --color-cream-50: #FFFBF2;
+  --color-cream-100: #F7EEDC;
+  --color-ink-900: #2A1A17;
+  --color-ink-600: #6B5A55;
+  --color-veg-600: #1E7B34;
+  --color-nonveg-600: #C62828;
+  --color-leaf-700: #2F5D3A;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: 'Inter', 'Noto Sans Telugu', system-ui, sans-serif;
+  background-color: var(--color-cream-50);
+  color: var(--color-ink-900);
+}
+
+body {
+  line-height: 1.6;
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4, .font-heading {
+  font-family: 'Playfair Display', Georgia, serif;
+  line-height: 1.15;
+}
+
+/* Gold accessible focus rings */
+:focus-visible {
+  outline: 2px solid var(--color-gold-500);
+  outline-offset: 2px;
+}
+
+/* Subtle heritage kolam dot/diamond texture for hero and footer only */
+.heritage-pattern {
+  background-image: radial-gradient(rgba(230, 207, 143, 0.14) 1px, transparent 1px),
+    radial-gradient(rgba(201, 162, 75, 0.1) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+/* Skeleton shimmer */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #f7eedc 25%, #fffbf2 50%, #f7eedc 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print styles for Admin Invoice */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "Arshit Andhra Pickles",
+  "short_name": "Arshit Pickles",
+  "description": "Authentic homemade-style Andhra pickles crafted with traditional recipes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFBF2",
+  "theme_color": "#6B1220",
+  "icons": [
+    {
+      "src": "/images/brand-logo-sm.png",
+      "sizes": "240x160",
+      "type": "image/png"
+    },
+    {
+      "src": "/images/brand-logo.png",
+      "sizes": "1536x1024",
+      "type": "image/png"
+    }
+  ]
+}
