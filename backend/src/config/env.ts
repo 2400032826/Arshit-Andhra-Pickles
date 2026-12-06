@@ -2,8 +2,21 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-export const normalizeOrigin = (origin: string): string =>
-  origin.trim().replace(/\/+$/, '');
+const LOCAL_CUSTOMER_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+const LOCAL_ADMIN_ORIGINS = ['http://localhost:5174', 'http://127.0.0.1:5174'];
+
+export const normalizeOrigin = (origin: string): string => {
+  const cleaned = origin.trim().replace(/^['"]|['"]$/g, '').trim().replace(/\/+$/, '');
+  if (!cleaned || cleaned === '*') return '';
+  if (cleaned.startsWith('http://') || cleaned.startsWith('https://')) {
+    try {
+      return new URL(cleaned).origin;
+    } catch {
+      return cleaned;
+    }
+  }
+  return cleaned;
+};
 
 export const parseOrigins = (raw?: string): string[] => {
   if (!raw) return [];
@@ -13,9 +26,35 @@ export const parseOrigins = (raw?: string): string[] => {
     .filter(Boolean);
 };
 
-const clientUrl = normalizeOrigin(process.env.CLIENT_URL || 'http://localhost:5173');
-const adminUrl = normalizeOrigin(process.env.ADMIN_URL || 'http://localhost:5174');
-const extraOrigins = parseOrigins(process.env.CORS_ORIGINS);
+export const buildOriginLists = (
+  rawClientUrl?: string,
+  rawAdminUrl?: string,
+  rawCorsOrigins?: string
+) => {
+  const clientUrls = parseOrigins(rawClientUrl);
+  const adminUrls = parseOrigins(rawAdminUrl);
+  const extraOrigins = parseOrigins(rawCorsOrigins);
+
+  const clientUrl = clientUrls[0] || LOCAL_CUSTOMER_ORIGINS[0];
+  const adminUrl = adminUrls[0] || LOCAL_ADMIN_ORIGINS[0];
+
+  return {
+    clientUrl,
+    adminUrl,
+    customerOrigins: Array.from(
+      new Set([...clientUrls, ...extraOrigins, ...LOCAL_CUSTOMER_ORIGINS])
+    ),
+    adminOrigins: Array.from(
+      new Set([...adminUrls, ...extraOrigins, ...LOCAL_ADMIN_ORIGINS])
+    ),
+  };
+};
+
+const { clientUrl, adminUrl, customerOrigins, adminOrigins } = buildOriginLists(
+  process.env.CLIENT_URL,
+  process.env.ADMIN_URL,
+  process.env.CORS_ORIGINS
+);
 
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -34,8 +73,8 @@ export const env = {
       : process.env.JWT_SECRET || ''),
   clientUrl,
   adminUrl,
-  customerOrigins: Array.from(new Set([clientUrl, ...extraOrigins])),
-  adminOrigins: Array.from(new Set([adminUrl, ...extraOrigins])),
+  customerOrigins,
+  adminOrigins,
   smtp: {
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
     port: Number(process.env.SMTP_PORT || 465),

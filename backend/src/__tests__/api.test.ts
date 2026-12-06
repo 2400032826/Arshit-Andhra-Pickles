@@ -4,7 +4,7 @@ import nodemailer from 'nodemailer';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../app';
 import { connectDB, disconnectDB } from '../config/db';
-import { env, normalizeOrigin, parseOrigins } from '../config/env';
+import { buildOriginLists, env, normalizeOrigin, parseOrigins } from '../config/env';
 import { seedDefaults } from '../scripts/seedData';
 import { emailService } from '../services/emailService';
 import { OtpToken } from '../models/OtpToken';
@@ -521,9 +521,26 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
 
   it('trims whitespace and trailing slashes in CORS_ORIGINS and logs blocked CORS origins concisely without stack traces or cookies/headers', async () => {
     expect(
-      parseOrigins(' https://shop.arshit.in/ , http://localhost:5173/// ,   ')
+      parseOrigins(' https://shop.arshit.in/ , http://localhost:5173/// , * ,  ')
     ).toEqual(['https://shop.arshit.in', 'http://localhost:5173']);
     expect(normalizeOrigin(' https://admin.arshit.in/ ')).toBe('https://admin.arshit.in');
+
+    const prodLists = buildOriginLists(
+      ' https://arshit-store.vercel.app/ ',
+      'https://arshit-admin.vercel.app/login',
+      ' https://www.arshitpickles.com/ , * '
+    );
+    expect(prodLists.clientUrl).toBe('https://arshit-store.vercel.app');
+    expect(prodLists.adminUrl).toBe('https://arshit-admin.vercel.app');
+    expect(prodLists.customerOrigins).toContain('https://arshit-store.vercel.app');
+    expect(prodLists.customerOrigins).toContain('https://www.arshitpickles.com');
+    expect(prodLists.customerOrigins).toContain('http://localhost:5173');
+    expect(prodLists.customerOrigins).not.toContain('https://arshit-admin.vercel.app');
+    expect(prodLists.customerOrigins).not.toContain('*');
+    expect(prodLists.adminOrigins).toContain('https://arshit-admin.vercel.app');
+    expect(prodLists.adminOrigins).toContain('http://localhost:5174');
+    expect(prodLists.adminOrigins).not.toContain('https://arshit-store.vercel.app');
+    expect(prodLists.adminOrigins).not.toContain('*');
 
     const allowedRes = await request(app)
       .get('/api/products')
