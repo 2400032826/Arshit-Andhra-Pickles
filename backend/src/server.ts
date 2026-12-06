@@ -1,6 +1,7 @@
 import { createApp } from './app';
 import { connectDB } from './config/db';
 import { env, validateRuntimeEnv } from './config/env';
+import { Admin } from './models/Admin';
 import { seedDefaults } from './scripts/seedData';
 import { emailService } from './services/emailService';
 
@@ -8,18 +9,16 @@ const startServer = async () => {
   validateRuntimeEnv();
   await connectDB();
 
-  if (
-    env.useInMemoryDb &&
-    process.env.AUTO_SEED_IN_MEMORY === 'true' &&
-    env.seedAdmin.email &&
-    env.seedAdmin.password
-  ) {
-    await seedDefaults({
-      email: env.seedAdmin.email,
-      password: env.seedAdmin.password,
-      name: env.seedAdmin.name,
-    });
-    console.log('[Preview] Seeded in-memory database for local verification.');
+  if (env.seedAdmin.email && env.seedAdmin.password) {
+    const existingAdminCount = await Admin.countDocuments();
+    if (existingAdminCount === 0) {
+      await seedDefaults({
+        email: env.seedAdmin.email,
+        password: env.seedAdmin.password,
+        name: env.seedAdmin.name,
+      });
+      console.log('Initial admin account bootstrapped from SEED_ADMIN_* environment variables.');
+    }
   }
 
   const app = createApp();

@@ -83,6 +83,11 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
   });
 
   it('logs in admin, creates active & inactive products, and enforces lockout after 5 bad attempts', async () => {
+    const unknownAdminRes = await request(app)
+      .post('/api/admin/login')
+      .send({ email: 'nonexistent@arshitpickles.test', password: 'TestPassword@123' });
+    expect(unknownAdminRes.status).toBe(401);
+
     const loginRes = await request(app)
       .post('/api/admin/login')
       .send({ email: 'owner@arshitpickles.test', password: 'TestPassword@123' });
