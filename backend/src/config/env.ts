@@ -75,6 +75,13 @@ export const env = {
   adminUrl,
   customerOrigins,
   adminOrigins,
+  emailProvider: (process.env.EMAIL_PROVIDER || 'auto').trim().toLowerCase(),
+  resend: {
+    apiKey: process.env.RESEND_API_KEY?.trim() || '',
+    fromEmail: (process.env.RESEND_FROM_EMAIL || process.env.MAIL_FROM_EMAIL || '').trim(),
+    fromName: (process.env.MAIL_FROM_NAME || 'Arshit Andhra Pickles').trim(),
+    apiUrl: (process.env.RESEND_API_URL || 'https://api.resend.com/emails').trim(),
+  },
   smtp: {
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
     port: Number(process.env.SMTP_PORT || 465),

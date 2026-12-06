@@ -444,9 +444,15 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
     expect(msgListRes.body.messages[0].name).toBe('Suresh');
   });
 
-  it('logs SMTP errors safely, configures 10s timeouts, verifies SMTP on startup, and returns 503 EMAIL_SEND_FAILED when OTP email fails', async () => {
+  it('keeps local development SMTP email working with 10s timeouts, startup verify(), and safe 503 error logging', async () => {
     const prevUser = env.smtp.user;
     const prevPass = env.smtp.pass;
+    const prevResendKey = env.resend.apiKey;
+    const prevProvider = env.emailProvider;
+    const prevIsProd = env.isProd;
+    env.isProd = false;
+    env.emailProvider = 'auto';
+    env.resend.apiKey = '';
     env.smtp.user = 'sender@arshitpickles.test';
     env.smtp.pass = 'SuperSecretSmtpAppPassword123';
 
@@ -516,6 +522,9 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
       consoleErrorSpy.mockRestore();
       env.smtp.user = prevUser;
       env.smtp.pass = prevPass;
+      env.resend.apiKey = prevResendKey;
+      env.emailProvider = prevProvider;
+      env.isProd = prevIsProd;
     }
   });
 
@@ -573,6 +582,124 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
     } finally {
       warnSpy.mockRestore();
       errSpy.mockRestore();
+    }
+  });
+
+  it('uses Resend HTTPS API in production, preserves OTP verification flow, and logs API errors safely without secrets or OTPs', async () => {
+    const prevIsProd = env.isProd;
+    const prevProvider = env.emailProvider;
+    const prevResendKey = env.resend.apiKey;
+    const prevFromEmail = env.resend.fromEmail;
+    const prevSmtpPass = env.smtp.pass;
+
+    env.isProd = true;
+    env.emailProvider = 'auto';
+    env.resend.apiKey = 're_test_secret_api_key_999';
+    env.resend.fromEmail = 'orders@arshitpickles.com';
+    // Even if SMTP credentials exist, production must use Resend HTTPS API (ports 25/465/587 blocked on Render Free)
+    env.smtp.pass = 'ignored_in_production_smtp_pass';
+
+    const createTransportSpy = vi.spyOn(nodemailer, 'createTransport');
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    let sentPayload: { from?: string; to?: string[]; subject?: string; text?: string; html?: string } = {};
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 're_email_001' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        statusText: 'Forbidden',
+        json: async () => ({
+          statusCode: 403,
+          name: 'validation_error',
+          message: 'You can only send testing emails to your own email address.',
+        }),
+      } as Response);
+
+    try {
+      await emailService.verifyTransport();
+      expect(consoleLogSpy).toHaveBeenCalledWith('Email transport ready (Resend HTTPS API)');
+      expect(createTransportSpy).not.toHaveBeenCalled();
+
+      // 1. Successful OTP request + verification over Resend HTTPS API
+      const resendCustomerEmail = 'resend.customer@gmail.com';
+      await OtpToken.deleteMany({ email: resendCustomerEmail });
+
+      const okReq = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ email: resendCustomerEmail });
+      expect(okReq.status).toBe(200);
+      expect(okReq.body.success).toBe(true);
+      expect(createTransportSpy).not.toHaveBeenCalled();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      const [fetchUrl, fetchInit] = fetchSpy.mock.calls[0];
+      expect(String(fetchUrl)).toBe('https://api.resend.com/emails');
+      expect((fetchInit as RequestInit).method).toBe('POST');
+      expect((fetchInit as RequestInit).headers).toEqual({
+        Authorization: 'Bearer re_test_secret_api_key_999',
+        'Content-Type': 'application/json',
+      });
+      sentPayload = JSON.parse(String((fetchInit as RequestInit).body));
+      expect(sentPayload.from).toBe('"Arshit Andhra Pickles" <orders@arshitpickles.com>');
+      expect(sentPayload.to).toEqual([resendCustomerEmail]);
+      const otpMatch = String(sentPayload.text).match(/\b(\d{6})\b/);
+      expect(otpMatch).toBeTruthy();
+
+      const verifyRes = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({ email: resendCustomerEmail, otp: otpMatch![1] });
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.customer.email).toBe(resendCustomerEmail);
+
+      // 2. Resend HTTPS API error logs safely without OTP/API key/body and returns 503 EMAIL_SEND_FAILED
+      const failEmail = 'resend.fail@gmail.com';
+      await OtpToken.deleteMany({ email: failEmail });
+
+      const errRes = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ email: failEmail });
+      expect(errRes.status).toBe(503);
+      expect(errRes.body.success).toBe(false);
+      expect(errRes.body.code).toBe('EMAIL_SEND_FAILED');
+      expect(errRes.body.message).toContain('Unable to send verification email');
+      expect(await OtpToken.findOne({ email: failEmail })).toBeNull();
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith('OTP email send failed:', {
+        status: 403,
+        code: 'validation_error',
+        responseCode: 403,
+        message: 'You can only send testing emails to your own email address.',
+      });
+      const serializedErrors = JSON.stringify(consoleErrorSpy.mock.calls);
+      expect(serializedErrors).not.toContain('re_test_secret_api_key_999');
+      expect(serializedErrors).not.toContain('Traditional Taste');
+
+      // 3. Missing Resend config in production fails with 503 EMAIL_SEND_FAILED without trying SMTP
+      env.resend.apiKey = '';
+      const missingConfigRes = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ email: 'missing.config@gmail.com' });
+      expect(missingConfigRes.status).toBe(503);
+      expect(missingConfigRes.body.code).toBe('EMAIL_SEND_FAILED');
+      expect(missingConfigRes.body.message).toContain('RESEND_API_KEY');
+      expect(createTransportSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+      createTransportSpy.mockRestore();
+      consoleLogSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+      env.isProd = prevIsProd;
+      env.emailProvider = prevProvider;
+      env.resend.apiKey = prevResendKey;
+      env.resend.fromEmail = prevFromEmail;
+      env.smtp.pass = prevSmtpPass;
     }
   });
 });

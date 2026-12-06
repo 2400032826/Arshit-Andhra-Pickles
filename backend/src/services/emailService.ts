@@ -8,27 +8,75 @@ export interface SendOtpEmailParams {
   otp: string;
 }
 
-interface SmtpErrorLike {
+export type EmailProvider = 'resend' | 'smtp';
+
+interface EmailErrorLike {
+  status?: unknown;
   code?: unknown;
+  name?: unknown;
   command?: unknown;
   responseCode?: unknown;
   message?: unknown;
+  cause?: {
+    code?: unknown;
+  };
 }
 
-const logSmtpError = (context: string, err: unknown): void => {
-  const smtpErr = (err && typeof err === 'object' ? err : {}) as SmtpErrorLike;
+interface MailPayload {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  replyTo?: string;
+  attachments?: Array<{
+    filename: string;
+    path: string;
+    cid: string;
+  }>;
+}
+
+const REQUEST_TIMEOUT_MS = 10000;
+
+export const resolveEmailProvider = (): EmailProvider => {
+  if (env.isProd) {
+    return 'resend';
+  }
+  if (env.emailProvider === 'resend') {
+    return 'resend';
+  }
+  if (env.emailProvider === 'smtp') {
+    return 'smtp';
+  }
+  return env.resend.apiKey ? 'resend' : 'smtp';
+};
+
+const formatSender = (fromName: string, fromEmail: string): string => {
+  if (fromEmail.includes('<') && fromEmail.includes('>')) {
+    return fromEmail;
+  }
+  return `"${fromName}" <${fromEmail}>`;
+};
+
+const logEmailError = (context: string, err: unknown): void => {
+  const emailErr = (err && typeof err === 'object' ? err : {}) as EmailErrorLike;
+  const derivedCode =
+    emailErr.code ??
+    emailErr.cause?.code ??
+    (emailErr.name === 'AbortError' ? 'ETIMEDOUT' : undefined);
+
   console.error(context, {
-    code: smtpErr.code,
-    command: smtpErr.command,
-    responseCode: smtpErr.responseCode,
-    message: smtpErr.message || (err instanceof Error ? err.message : String(err)),
+    ...(emailErr.status !== undefined ? { status: emailErr.status } : {}),
+    code: derivedCode,
+    ...(emailErr.command !== undefined ? { command: emailErr.command } : {}),
+    ...(emailErr.responseCode !== undefined ? { responseCode: emailErr.responseCode } : {}),
+    message: emailErr.message || (err instanceof Error ? err.message : String(err)),
   });
 };
 
-const getTransporter = () => {
+const getSmtpTransporter = () => {
   if (!env.smtp.user || !env.smtp.pass) {
     throw new Error(
-      'Email service is not configured. Please set SMTP_USER and SMTP_PASS (Gmail App Password) on the server.'
+      'Local SMTP email service is not configured. Please set SMTP_USER and SMTP_PASS (or configure RESEND_API_KEY and RESEND_FROM_EMAIL).'
     );
   }
 
@@ -36,9 +84,9 @@ const getTransporter = () => {
     host: env.smtp.host,
     port: env.smtp.port,
     secure: env.smtp.secure,
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 10000,
+    connectionTimeout: REQUEST_TIMEOUT_MS,
+    greetingTimeout: REQUEST_TIMEOUT_MS,
+    socketTimeout: REQUEST_TIMEOUT_MS,
     auth: {
       user: env.smtp.user,
       pass: env.smtp.pass,
@@ -46,47 +94,136 @@ const getTransporter = () => {
   });
 };
 
-export const emailService = {
-  async verifySmtp(): Promise<void> {
-    try {
-      const transporter = getTransporter();
-      await transporter.verify();
-      console.log('SMTP ready');
-    } catch (err) {
-      logSmtpError('SMTP verification failed:', err);
-    }
-  },
-
-  async sendOtpEmail({ toEmail, otp }: SendOtpEmailParams): Promise<void> {
-    try {
-      const transporter = getTransporter();
-    const logoPath = path.resolve(
-      __dirname,
-      '../../../frontend/public/images/brand-logo.png'
+const sendViaResend = async (payload: MailPayload): Promise<void> => {
+  if (!env.resend.apiKey || !env.resend.fromEmail) {
+    throw new Error(
+      'Email service is not configured. Please set RESEND_API_KEY and RESEND_FROM_EMAIL on the server.'
     );
-    const hasLogoFile = fs.existsSync(logoPath);
+  }
 
-    const subject = 'Your Arshit Andhra Pickles verification code';
+  if (!env.resend.apiUrl.startsWith('https://')) {
+    throw new Error('RESEND_API_URL must use HTTPS.');
+  }
 
-    const textBody = [
-      'Namaste from Arshit Andhra Pickles,',
-      '',
-      `Your 6-digit verification code is: ${otp}`,
-      '',
-      'Valid for 5 minutes.',
-      'Do not share this code with anyone.',
-      'If you did not request this, ignore this email.',
-      '',
-      '---',
-      'Arshit Andhra Pickles — Traditional Taste... Forever',
-      'WhatsApp & Support: +91 8884479045',
-    ].join('\n');
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-    const logoBlock = hasLogoFile
-      ? `<img src="cid:aap-brand-logo" alt="Arshit Andhra Pickles" style="height:72px;width:auto;border-radius:8px;display:block;margin:0 auto 12px;" />`
+  try {
+    const response = await fetch(env.resend.apiUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.resend.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: formatSender(env.resend.fromName, env.resend.fromEmail),
+        to: [payload.to],
+        subject: payload.subject,
+        text: payload.text,
+        ...(payload.html ? { html: payload.html } : {}),
+        ...(payload.replyTo ? { reply_to: payload.replyTo } : {}),
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      let apiErrorName = 'RESEND_API_ERROR';
+      let apiErrorMessage = response.statusText || `HTTP ${response.status}`;
+
+      try {
+        const errorJson = (await response.json()) as {
+          name?: unknown;
+          message?: unknown;
+        };
+        if (typeof errorJson?.name === 'string' && errorJson.name.trim()) {
+          apiErrorName = errorJson.name.trim();
+        }
+        if (typeof errorJson?.message === 'string' && errorJson.message.trim()) {
+          apiErrorMessage = errorJson.message.trim();
+        }
+      } catch {
+        // Ignore non-JSON error body; status & statusText are preserved safely
+      }
+
+      throw Object.assign(new Error(apiErrorMessage), {
+        status: response.status,
+        code: apiErrorName,
+        responseCode: response.status,
+      });
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw Object.assign(new Error('Resend API request timed out after 10 seconds.'), {
+        code: 'ETIMEDOUT',
+      });
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
+const sendViaSmtp = async (payload: MailPayload): Promise<void> => {
+  const transporter = getSmtpTransporter();
+  await transporter.sendMail({
+    from: formatSender(env.smtp.fromName, env.smtp.user),
+    to: payload.to,
+    ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
+    subject: payload.subject,
+    text: payload.text,
+    ...(payload.html ? { html: payload.html } : {}),
+    ...(payload.attachments ? { attachments: payload.attachments } : {}),
+  });
+};
+
+const dispatchMail = async (payload: MailPayload, errorContext: string): Promise<void> => {
+  const provider = resolveEmailProvider();
+  try {
+    if (provider === 'resend') {
+      await sendViaResend(payload);
+    } else {
+      await sendViaSmtp(payload);
+    }
+  } catch (err) {
+    logEmailError(errorContext, err);
+    throw err;
+  }
+};
+
+const buildOtpEmailContent = (otp: string, provider: EmailProvider) => {
+  const logoPath = path.resolve(
+    __dirname,
+    '../../../frontend/public/images/brand-logo.png'
+  );
+  const hasLogoFile = provider === 'smtp' && fs.existsSync(logoPath);
+  const hostedLogoUrl =
+    provider === 'resend' && env.clientUrl.startsWith('https://')
+      ? `${env.clientUrl}/images/brand-logo-sm.png`
       : '';
 
-    const htmlBody = `<!doctype html>
+  const logoBlock = hasLogoFile
+    ? `<img src="cid:aap-brand-logo" alt="Arshit Andhra Pickles" style="height:72px;width:auto;border-radius:8px;display:block;margin:0 auto 12px;" />`
+    : hostedLogoUrl
+      ? `<img src="${hostedLogoUrl}" alt="Arshit Andhra Pickles" style="height:72px;width:auto;border-radius:8px;display:block;margin:0 auto 12px;" />`
+      : '';
+
+  const subject = 'Your Arshit Andhra Pickles verification code';
+
+  const textBody = [
+    'Namaste from Arshit Andhra Pickles,',
+    '',
+    `Your 6-digit verification code is: ${otp}`,
+    '',
+    'Valid for 5 minutes.',
+    'Do not share this code with anyone.',
+    'If you did not request this, ignore this email.',
+    '',
+    '---',
+    'Arshit Andhra Pickles — Traditional Taste... Forever',
+    'WhatsApp & Support: +91 8884479045',
+  ].join('\n');
+
+  const htmlBody = `<!doctype html>
 <html lang="en">
   <body style="margin:0;padding:0;background-color:#FFFBF2;font-family:Inter,Arial,sans-serif;color:#2A1A17;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#FFFBF2;padding:28px 16px;">
@@ -127,26 +264,70 @@ export const emailService = {
   </body>
 </html>`;
 
-      await transporter.sendMail({
-        from: `"${env.smtp.fromName}" <${env.smtp.user}>`,
-        to: toEmail,
-        subject,
-        text: textBody,
-        html: htmlBody,
-        attachments: hasLogoFile
-          ? [
-              {
-                filename: 'brand-logo.png',
-                path: logoPath,
-                cid: 'aap-brand-logo',
-              },
-            ]
-          : [],
-      });
-    } catch (err) {
-      logSmtpError('OTP email send failed:', err);
-      throw err;
+  return {
+    subject,
+    text: textBody,
+    html: htmlBody,
+    attachments: hasLogoFile
+      ? [
+          {
+            filename: 'brand-logo.png',
+            path: logoPath,
+            cid: 'aap-brand-logo',
+          },
+        ]
+      : undefined,
+  };
+};
+
+export const emailService = {
+  isConfigured(): boolean {
+    if (resolveEmailProvider() === 'resend') {
+      return Boolean(env.resend.apiKey && env.resend.fromEmail);
     }
+    return Boolean(env.smtp.user && env.smtp.pass);
+  },
+
+  async verifyTransport(): Promise<void> {
+    const provider = resolveEmailProvider();
+    if (provider === 'resend') {
+      if (!env.resend.apiKey || !env.resend.fromEmail) {
+        logEmailError('Resend email verification failed:', {
+          code: 'EMAIL_CONFIG_MISSING',
+          message: 'RESEND_API_KEY and RESEND_FROM_EMAIL must be configured.',
+        });
+        return;
+      }
+      console.log('Email transport ready (Resend HTTPS API)');
+      return;
+    }
+
+    try {
+      const transporter = getSmtpTransporter();
+      await transporter.verify();
+      console.log('SMTP ready');
+    } catch (err) {
+      logEmailError('SMTP verification failed:', err);
+    }
+  },
+
+  async verifySmtp(): Promise<void> {
+    await this.verifyTransport();
+  },
+
+  async sendOtpEmail({ toEmail, otp }: SendOtpEmailParams): Promise<void> {
+    const provider = resolveEmailProvider();
+    const content = buildOtpEmailContent(otp, provider);
+    await dispatchMail(
+      {
+        to: toEmail,
+        subject: content.subject,
+        text: content.text,
+        html: content.html,
+        attachments: content.attachments,
+      },
+      'OTP email send failed:'
+    );
   },
 
   async sendContactNotificationEmail(params: {
@@ -156,8 +337,7 @@ export const emailService = {
     email: string;
     message: string;
   }): Promise<void> {
-    if (!env.smtp.user || !env.smtp.pass || !params.toEmail) return;
-    const transporter = getTransporter();
+    if (!params.toEmail || !this.isConfigured()) return;
 
     const text = [
       'New Contact Enquiry — Arshit Andhra Pickles',
@@ -170,12 +350,14 @@ export const emailService = {
       params.message,
     ].join('\n');
 
-    await transporter.sendMail({
-      from: `"${env.smtp.fromName}" <${env.smtp.user}>`,
-      to: params.toEmail,
-      replyTo: params.email,
-      subject: `New Enquiry from ${params.name} — Arshit Andhra Pickles`,
-      text,
-    });
+    await dispatchMail(
+      {
+        to: params.toEmail,
+        replyTo: params.email,
+        subject: `New Enquiry from ${params.name} — Arshit Andhra Pickles`,
+        text,
+      },
+      'Contact notification email send failed:'
+    );
   },
 };

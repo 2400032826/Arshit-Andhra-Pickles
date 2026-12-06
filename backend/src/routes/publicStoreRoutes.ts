@@ -385,9 +385,10 @@ router.post(
       const targetEmail =
         settings.notificationEmail?.trim() ||
         settings.email?.trim() ||
+        env.resend.fromEmail ||
         env.smtp.user;
 
-      if (targetEmail && env.smtp.pass) {
+      if (targetEmail && emailService.isConfigured()) {
         emailService
           .sendContactNotificationEmail({
             toEmail: targetEmail,
