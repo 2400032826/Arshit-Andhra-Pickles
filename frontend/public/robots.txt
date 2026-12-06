@@ -3,4 +3,4 @@ Allow: /
 Disallow: /admin
 Disallow: /admin/
 
-Sitemap: https://arshitandhrapickles.com/sitemap.xml
+Sitemap: https://arshit-andhra-pickles.vercel.app/sitemap.xml
