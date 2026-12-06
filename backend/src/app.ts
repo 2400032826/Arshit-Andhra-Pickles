@@ -63,6 +63,11 @@ export const createApp = () => {
   app.use(cookieParser());
   app.use(noSqlSanitize);
 
+  // Explicit OPTIONS preflight handling before rate limiting and routes
+  app.options('/api/admin/*', adminCors);
+  app.options('/api/*', customerCors);
+  app.options('/customer/*', customerCors);
+
   const globalLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 600,
@@ -78,11 +83,6 @@ export const createApp = () => {
       timestamp: new Date().toISOString(),
     });
   });
-
-  // Explicit OPTIONS preflight handling
-  app.options('/api/admin/*', adminCors);
-  app.options('/api/*', customerCors);
-  app.options('/customer/*', customerCors);
 
   // Admin APIs (strictly Admin origin + Admin middleware)
   app.use('/api/admin', adminCors, adminAuthRoutes);
