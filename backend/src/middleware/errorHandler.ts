@@ -5,14 +5,17 @@ import { formatZodError } from './validate';
 export class HttpError extends Error {
   statusCode: number;
   errors?: Array<{ field: string; message: string }>;
+  code?: string;
   constructor(
     statusCode: number,
     message: string,
-    errors?: Array<{ field: string; message: string }>
+    errors?: Array<{ field: string; message: string }>,
+    code?: string
   ) {
     super(message);
     this.statusCode = statusCode;
     this.errors = errors;
+    this.code = code;
   }
 }
 
@@ -30,6 +33,7 @@ export const errorHandler = (
     res.status(err.statusCode).json({
       success: false,
       message: err.message,
+      ...(err.code ? { code: err.code } : {}),
       ...(err.errors ? { errors: err.errors } : {}),
     });
     return;

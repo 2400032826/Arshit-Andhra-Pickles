@@ -2,6 +2,7 @@ import { createApp } from './app';
 import { connectDB } from './config/db';
 import { env, validateRuntimeEnv } from './config/env';
 import { seedDefaults } from './scripts/seedData';
+import { emailService } from './services/emailService';
 
 const startServer = async () => {
   validateRuntimeEnv();
@@ -24,6 +25,7 @@ const startServer = async () => {
   const app = createApp();
   app.listen(env.port, () => {
     console.log(`Arshit Andhra Pickles API listening on port ${env.port} (${env.nodeEnv})`);
+    void emailService.verifySmtp();
   });
 };
 

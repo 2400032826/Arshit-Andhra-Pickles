@@ -8,6 +8,23 @@ export interface SendOtpEmailParams {
   otp: string;
 }
 
+interface SmtpErrorLike {
+  code?: unknown;
+  command?: unknown;
+  responseCode?: unknown;
+  message?: unknown;
+}
+
+const logSmtpError = (context: string, err: unknown): void => {
+  const smtpErr = (err && typeof err === 'object' ? err : {}) as SmtpErrorLike;
+  console.error(context, {
+    code: smtpErr.code,
+    command: smtpErr.command,
+    responseCode: smtpErr.responseCode,
+    message: smtpErr.message || (err instanceof Error ? err.message : String(err)),
+  });
+};
+
 const getTransporter = () => {
   if (!env.smtp.user || !env.smtp.pass) {
     throw new Error(
@@ -19,6 +36,9 @@ const getTransporter = () => {
     host: env.smtp.host,
     port: env.smtp.port,
     secure: env.smtp.secure,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 10000,
     auth: {
       user: env.smtp.user,
       pass: env.smtp.pass,
@@ -27,8 +47,19 @@ const getTransporter = () => {
 };
 
 export const emailService = {
+  async verifySmtp(): Promise<void> {
+    try {
+      const transporter = getTransporter();
+      await transporter.verify();
+      console.log('SMTP ready');
+    } catch (err) {
+      logSmtpError('SMTP verification failed:', err);
+    }
+  },
+
   async sendOtpEmail({ toEmail, otp }: SendOtpEmailParams): Promise<void> {
-    const transporter = getTransporter();
+    try {
+      const transporter = getTransporter();
     const logoPath = path.resolve(
       __dirname,
       '../../../frontend/public/images/brand-logo.png'
@@ -96,22 +127,26 @@ export const emailService = {
   </body>
 </html>`;
 
-    await transporter.sendMail({
-      from: `"${env.smtp.fromName}" <${env.smtp.user}>`,
-      to: toEmail,
-      subject,
-      text: textBody,
-      html: htmlBody,
-      attachments: hasLogoFile
-        ? [
-            {
-              filename: 'brand-logo.png',
-              path: logoPath,
-              cid: 'aap-brand-logo',
-            },
-          ]
-        : [],
-    });
+      await transporter.sendMail({
+        from: `"${env.smtp.fromName}" <${env.smtp.user}>`,
+        to: toEmail,
+        subject,
+        text: textBody,
+        html: htmlBody,
+        attachments: hasLogoFile
+          ? [
+              {
+                filename: 'brand-logo.png',
+                path: logoPath,
+                cid: 'aap-brand-logo',
+              },
+            ]
+          : [],
+      });
+    } catch (err) {
+      logSmtpError('OTP email send failed:', err);
+      throw err;
+    }
   },
 
   async sendContactNotificationEmail(params: {

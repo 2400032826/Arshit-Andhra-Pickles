@@ -116,7 +116,7 @@ export const requestCustomerOtp = async (
       err instanceof Error && err.message.includes('not configured')
         ? err.message
         : 'Unable to send verification email right now. Please check your email address and try again.';
-    throw new HttpError(503, message);
+    throw new HttpError(503, message, undefined, 'EMAIL_SEND_FAILED');
   }
 
   await OtpRequestLog.create({

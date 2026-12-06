@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import request from 'supertest';
+import nodemailer from 'nodemailer';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../app';
 import { connectDB, disconnectDB } from '../config/db';
+import { env } from '../config/env';
 import { seedDefaults } from '../scripts/seedData';
 import { emailService } from '../services/emailService';
 import { OtpToken } from '../models/OtpToken';
@@ -440,5 +442,80 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
     expect(msgListRes.body.messages.length).toBe(1);
     expect(msgListRes.body.unreadCount).toBe(1);
     expect(msgListRes.body.messages[0].name).toBe('Suresh');
+  });
+
+  it('logs SMTP errors safely, configures 10s timeouts, verifies SMTP on startup, and returns 503 EMAIL_SEND_FAILED when OTP email fails', async () => {
+    const prevUser = env.smtp.user;
+    const prevPass = env.smtp.pass;
+    env.smtp.user = 'sender@arshitpickles.test';
+    env.smtp.pass = 'SuperSecretSmtpAppPassword123';
+
+    const verifyMock = vi.fn().mockResolvedValueOnce(true);
+    const smtpFailure = Object.assign(new Error('Invalid login: 535-5.7.8 Username and Password not accepted'), {
+      code: 'EAUTH',
+      command: 'AUTH PLAIN',
+      responseCode: 535,
+    });
+    const sendMailMock = vi.fn().mockRejectedValueOnce(smtpFailure);
+
+    const createTransportSpy = vi.spyOn(nodemailer, 'createTransport').mockImplementation((options: unknown) => {
+      const transportOpts = options as {
+        connectionTimeout?: number;
+        greetingTimeout?: number;
+        socketTimeout?: number;
+      };
+      expect(transportOpts.connectionTimeout).toBe(10000);
+      expect(transportOpts.greetingTimeout).toBe(10000);
+      expect(transportOpts.socketTimeout).toBe(10000);
+      return {
+        verify: verifyMock,
+        sendMail: sendMailMock,
+      } as unknown as ReturnType<typeof nodemailer.createTransport>;
+    });
+
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Restore sendOtpEmail spy so the real emailService implementation runs
+    otpSpy.mockRestore();
+
+    try {
+      await emailService.verifySmtp();
+      expect(verifyMock).toHaveBeenCalledTimes(1);
+      expect(consoleLogSpy).toHaveBeenCalledWith('SMTP ready');
+
+      const testEmail = 'smtp-fail-test@gmail.com';
+      await OtpToken.deleteMany({ email: testEmail });
+
+      const failRes = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ email: testEmail });
+
+      expect(failRes.status).toBe(503);
+      expect(failRes.body.success).toBe(false);
+      expect(failRes.body.code).toBe('EMAIL_SEND_FAILED');
+      expect(failRes.body.message).toContain('Unable to send verification email');
+
+      // Token must be cleaned up on email failure
+      const cleanedToken = await OtpToken.findOne({ email: testEmail });
+      expect(cleanedToken).toBeNull();
+
+      // Safe SMTP diagnostic log: includes code/command/responseCode/message, never OTP/password/body
+      expect(consoleErrorSpy).toHaveBeenCalledWith('OTP email send failed:', {
+        code: 'EAUTH',
+        command: 'AUTH PLAIN',
+        responseCode: 535,
+        message: 'Invalid login: 535-5.7.8 Username and Password not accepted',
+      });
+      const serializedLogs = JSON.stringify(consoleErrorSpy.mock.calls);
+      expect(serializedLogs).not.toContain('SuperSecretSmtpAppPassword123');
+      expect(serializedLogs).not.toContain('Traditional Taste');
+    } finally {
+      createTransportSpy.mockRestore();
+      consoleLogSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+      env.smtp.user = prevUser;
+      env.smtp.pass = prevPass;
+    }
   });
 });
