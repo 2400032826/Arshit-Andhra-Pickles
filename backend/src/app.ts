@@ -32,7 +32,13 @@ export const createApp = () => {
       const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
       const normalizedOrigin = rawOrigin ? normalizeOrigin(rawOrigin) : undefined;
       if (!normalizedOrigin || allowedOrigins.includes(normalizedOrigin)) {
-        callback(null, { origin: true, credentials: true });
+        callback(null, {
+          origin: true,
+          credentials: true,
+          methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+          allowedHeaders: ['Content-Type', 'Authorization'],
+          optionsSuccessStatus: 204,
+        });
         return;
       }
       const expressReq = req as express.Request;
@@ -72,6 +78,11 @@ export const createApp = () => {
       timestamp: new Date().toISOString(),
     });
   });
+
+  // Explicit OPTIONS preflight handling
+  app.options('/api/admin/*', adminCors);
+  app.options('/api/*', customerCors);
+  app.options('/customer/*', customerCors);
 
   // Admin APIs (strictly Admin origin + Admin middleware)
   app.use('/api/admin', adminCors, adminAuthRoutes);

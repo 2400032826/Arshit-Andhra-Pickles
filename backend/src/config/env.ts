@@ -4,6 +4,8 @@ dotenv.config();
 
 const LOCAL_CUSTOMER_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 const LOCAL_ADMIN_ORIGINS = ['http://localhost:5174', 'http://127.0.0.1:5174'];
+const PROD_CUSTOMER_ORIGINS = ['https://arshit-andhra-pickles.vercel.app'];
+const PROD_ADMIN_ORIGINS = ['https://arshit-andhra-pickles-admin.vercel.app'];
 
 export const normalizeOrigin = (origin: string): string => {
   const cleaned = origin.trim().replace(/^['"]|['"]$/g, '').trim().replace(/\/+$/, '');
@@ -42,10 +44,20 @@ export const buildOriginLists = (
     clientUrl,
     adminUrl,
     customerOrigins: Array.from(
-      new Set([...clientUrls, ...extraOrigins, ...LOCAL_CUSTOMER_ORIGINS])
+      new Set([
+        ...clientUrls,
+        ...extraOrigins,
+        ...PROD_CUSTOMER_ORIGINS,
+        ...LOCAL_CUSTOMER_ORIGINS,
+      ])
     ),
     adminOrigins: Array.from(
-      new Set([...adminUrls, ...extraOrigins, ...LOCAL_ADMIN_ORIGINS])
+      new Set([
+        ...adminUrls,
+        ...extraOrigins,
+        ...PROD_ADMIN_ORIGINS,
+        ...LOCAL_ADMIN_ORIGINS,
+      ])
     ),
   };
 };

@@ -572,6 +572,31 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
     expect(allowedRes.status).toBe(200);
     expect(allowedRes.headers['access-control-allow-origin']).toBeTruthy();
 
+    // Production Vercel origins + OPTIONS preflight with credentials, methods, and headers
+    const customerPreflight = await request(app)
+      .options('/api/customer/profile')
+      .set('Origin', 'https://arshit-andhra-pickles.vercel.app')
+      .set('Access-Control-Request-Method', 'PATCH')
+      .set('Access-Control-Request-Headers', 'Content-Type, Authorization');
+    expect(customerPreflight.status).toBe(204);
+    expect(customerPreflight.headers['access-control-allow-origin']).toBe(
+      'https://arshit-andhra-pickles.vercel.app'
+    );
+    expect(customerPreflight.headers['access-control-allow-credentials']).toBe('true');
+
+    const adminPreflight = await request(app)
+      .options('/api/admin/login')
+      .set('Origin', 'https://arshit-andhra-pickles-admin.vercel.app')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'Content-Type, Authorization');
+    expect(adminPreflight.status).toBe(204);
+    expect(adminPreflight.headers['access-control-allow-origin']).toBe(
+      'https://arshit-andhra-pickles-admin.vercel.app'
+    );
+    expect(adminPreflight.headers['access-control-allow-credentials']).toBe('true');
+    expect(adminPreflight.headers['access-control-allow-methods']).toContain('POST');
+    expect(adminPreflight.headers['access-control-allow-headers']).toContain('Authorization');
+
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
