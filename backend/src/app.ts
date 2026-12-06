@@ -4,7 +4,13 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
-import { env, normalizeOrigin } from './config/env';
+import {
+  ADMIN_PREVIEW_ORIGIN_PATTERN,
+  CUSTOMER_PREVIEW_ORIGIN_PATTERN,
+  env,
+  isOriginAllowed,
+  normalizeOrigin,
+} from './config/env';
 import { noSqlSanitize } from './middleware/sanitize';
 import { HttpError, errorHandler, notFoundHandler } from './middleware/errorHandler';
 import publicStoreRoutes from './routes/publicStoreRoutes';
@@ -27,11 +33,15 @@ export const createApp = () => {
     })
   );
 
-  const createCorsMiddleware = (allowedOrigins: string[], denyMessage: string) =>
+  const createCorsMiddleware = (
+    allowedOrigins: string[],
+    denyMessage: string,
+    previewPattern?: RegExp
+  ) =>
     cors((req, callback) => {
       const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
       const normalizedOrigin = rawOrigin ? normalizeOrigin(rawOrigin) : undefined;
-      if (!normalizedOrigin || allowedOrigins.includes(normalizedOrigin)) {
+      if (!normalizedOrigin || isOriginAllowed(normalizedOrigin, allowedOrigins, previewPattern)) {
         callback(null, {
           origin: true,
           credentials: true,
@@ -50,11 +60,13 @@ export const createApp = () => {
   // Separate origin allowlists for Customer/Public APIs vs Admin APIs
   const customerCors = createCorsMiddleware(
     env.customerOrigins,
-    'Origin not allowed for storefront API'
+    'Origin not allowed for storefront API',
+    CUSTOMER_PREVIEW_ORIGIN_PATTERN
   );
   const adminCors = createCorsMiddleware(
     env.adminOrigins,
-    'Origin not allowed for admin API'
+    'Origin not allowed for admin API',
+    ADMIN_PREVIEW_ORIGIN_PATTERN
   );
 
   app.use(compression());

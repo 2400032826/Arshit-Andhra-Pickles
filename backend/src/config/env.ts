@@ -7,6 +7,21 @@ const LOCAL_ADMIN_ORIGINS = ['http://localhost:5174', 'http://127.0.0.1:5174'];
 const PROD_CUSTOMER_ORIGINS = ['https://arshit-andhra-pickles.vercel.app'];
 const PROD_ADMIN_ORIGINS = ['https://arshit-andhra-pickles-admin.vercel.app'];
 
+export const CUSTOMER_PREVIEW_ORIGIN_PATTERN =
+  /^https:\/\/arshit-andhra-pickles-(?!admin-)[a-z0-9-]+-2400032826s-projects\.vercel\.app$/i;
+export const ADMIN_PREVIEW_ORIGIN_PATTERN =
+  /^https:\/\/arshit-andhra-pickles-admin-[a-z0-9-]+-2400032826s-projects\.vercel\.app$/i;
+
+export const isOriginAllowed = (
+  normalizedOrigin: string,
+  exactAllowlist: string[],
+  previewPattern?: RegExp
+): boolean => {
+  if (exactAllowlist.includes(normalizedOrigin)) return true;
+  if (previewPattern && previewPattern.test(normalizedOrigin)) return true;
+  return false;
+};
+
 export const normalizeOrigin = (origin: string): string => {
   const cleaned = origin.trim().replace(/^['"]|['"]$/g, '').trim().replace(/\/+$/, '');
   if (!cleaned || cleaned === '*') return '';

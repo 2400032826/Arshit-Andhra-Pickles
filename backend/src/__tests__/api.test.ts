@@ -597,6 +597,42 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
     expect(adminPreflight.headers['access-control-allow-methods']).toContain('POST');
     expect(adminPreflight.headers['access-control-allow-headers']).toContain('Authorization');
 
+    // Vercel preview URLs for exact project prefixes only
+    const customerPreviewRes = await request(app)
+      .get('/api/auth/session')
+      .set(
+        'Origin',
+        'https://arshit-andhra-pickles-pcizxitfy-2400032826s-projects.vercel.app'
+      );
+    expect(customerPreviewRes.status).toBe(200);
+    expect(customerPreviewRes.headers['access-control-allow-origin']).toBe(
+      'https://arshit-andhra-pickles-pcizxitfy-2400032826s-projects.vercel.app'
+    );
+
+    const adminPreviewPreflight = await request(app)
+      .options('/api/admin/me')
+      .set(
+        'Origin',
+        'https://arshit-andhra-pickles-admin-rca5d3uy7-2400032826s-projects.vercel.app'
+      )
+      .set('Access-Control-Request-Method', 'GET')
+      .set('Access-Control-Request-Headers', 'Content-Type, Authorization');
+    expect(adminPreviewPreflight.status).toBe(204);
+    expect(adminPreviewPreflight.headers['access-control-allow-origin']).toBe(
+      'https://arshit-andhra-pickles-admin-rca5d3uy7-2400032826s-projects.vercel.app'
+    );
+
+    // Unrelated Vercel domains must be rejected (never allow *.vercel.app)
+    const rogueVercelCustomer = await request(app)
+      .get('/api/auth/session')
+      .set('Origin', 'https://evil-store.vercel.app');
+    expect(rogueVercelCustomer.status).toBe(403);
+
+    const rogueVercelAdmin = await request(app)
+      .options('/api/admin/login')
+      .set('Origin', 'https://arshit-andhra-pickles-other.vercel.app');
+    expect(rogueVercelAdmin.status).toBe(403);
+
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
