@@ -4,9 +4,9 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
-import { env } from './config/env';
+import { env, normalizeOrigin } from './config/env';
 import { noSqlSanitize } from './middleware/sanitize';
-import { errorHandler, notFoundHandler } from './middleware/errorHandler';
+import { HttpError, errorHandler, notFoundHandler } from './middleware/errorHandler';
 import publicStoreRoutes from './routes/publicStoreRoutes';
 import customerAuthRoutes from './routes/customerAuthRoutes';
 import cartOrderRoutes from './routes/cartOrderRoutes';
@@ -26,28 +26,29 @@ export const createApp = () => {
     })
   );
 
-  // Separate origin allowlists for Customer/Public APIs vs Admin APIs
-  const customerCors = cors({
-    origin: (origin, callback) => {
-      if (!origin || env.customerOrigins.includes(origin)) {
-        callback(null, true);
+  const createCorsMiddleware = (allowedOrigins: string[], denyMessage: string) =>
+    cors((req, callback) => {
+      const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      const normalizedOrigin = rawOrigin ? normalizeOrigin(rawOrigin) : undefined;
+      if (!normalizedOrigin || allowedOrigins.includes(normalizedOrigin)) {
+        callback(null, { origin: true, credentials: true });
         return;
       }
-      callback(new Error('Origin not allowed for storefront API'));
-    },
-    credentials: true,
-  });
+      const expressReq = req as express.Request;
+      const requestPath = (expressReq.originalUrl || expressReq.url || '/').split('?')[0];
+      console.warn(`CORS blocked origin: ${rawOrigin} (${requestPath})`);
+      callback(new HttpError(403, denyMessage));
+    });
 
-  const adminCors = cors({
-    origin: (origin, callback) => {
-      if (!origin || env.adminOrigins.includes(origin)) {
-        callback(null, true);
-        return;
-      }
-      callback(new Error('Origin not allowed for admin API'));
-    },
-    credentials: true,
-  });
+  // Separate origin allowlists for Customer/Public APIs vs Admin APIs
+  const customerCors = createCorsMiddleware(
+    env.customerOrigins,
+    'Origin not allowed for storefront API'
+  );
+  const adminCors = createCorsMiddleware(
+    env.adminOrigins,
+    'Origin not allowed for admin API'
+  );
 
   app.use(compression());
   app.use(express.json({ limit: '1mb' }));

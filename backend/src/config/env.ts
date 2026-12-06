@@ -2,16 +2,19 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const parseOrigins = (raw?: string): string[] => {
+export const normalizeOrigin = (origin: string): string =>
+  origin.trim().replace(/\/+$/, '');
+
+export const parseOrigins = (raw?: string): string[] => {
   if (!raw) return [];
   return raw
     .split(',')
-    .map((o) => o.trim())
+    .map(normalizeOrigin)
     .filter(Boolean);
 };
 
-const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-const adminUrl = process.env.ADMIN_URL || 'http://localhost:5174';
+const clientUrl = normalizeOrigin(process.env.CLIENT_URL || 'http://localhost:5173');
+const adminUrl = normalizeOrigin(process.env.ADMIN_URL || 'http://localhost:5174');
 const extraOrigins = parseOrigins(process.env.CORS_ORIGINS);
 
 export const env = {

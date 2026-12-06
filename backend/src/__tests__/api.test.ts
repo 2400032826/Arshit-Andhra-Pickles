@@ -4,7 +4,7 @@ import nodemailer from 'nodemailer';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../app';
 import { connectDB, disconnectDB } from '../config/db';
-import { env } from '../config/env';
+import { env, normalizeOrigin, parseOrigins } from '../config/env';
 import { seedDefaults } from '../scripts/seedData';
 import { emailService } from '../services/emailService';
 import { OtpToken } from '../models/OtpToken';
@@ -516,6 +516,46 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
       consoleErrorSpy.mockRestore();
       env.smtp.user = prevUser;
       env.smtp.pass = prevPass;
+    }
+  });
+
+  it('trims whitespace and trailing slashes in CORS_ORIGINS and logs blocked CORS origins concisely without stack traces or cookies/headers', async () => {
+    expect(
+      parseOrigins(' https://shop.arshit.in/ , http://localhost:5173/// ,   ')
+    ).toEqual(['https://shop.arshit.in', 'http://localhost:5173']);
+    expect(normalizeOrigin(' https://admin.arshit.in/ ')).toBe('https://admin.arshit.in');
+
+    const allowedRes = await request(app)
+      .get('/api/products')
+      .set('Origin', 'http://localhost:5173/');
+    expect(allowedRes.status).toBe(200);
+    expect(allowedRes.headers['access-control-allow-origin']).toBeTruthy();
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const blockedRes = await request(app)
+        .post('/api/auth/request-otp')
+        .set('Origin', 'https://evil.example.com')
+        .set('Cookie', 'aap_customer_token=secret_cookie_value')
+        .set('Authorization', 'Bearer secret_header_token')
+        .send({ email: 'kiran@gmail.com' });
+
+      expect(blockedRes.status).toBe(403);
+      expect(blockedRes.body.success).toBe(false);
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      const warnMsg = String(warnSpy.mock.calls[0][0]);
+      expect(warnMsg).toContain('CORS blocked origin: https://evil.example.com');
+      expect(warnMsg).toContain('/api/auth/request-otp');
+      expect(warnMsg).not.toContain('secret_cookie_value');
+      expect(warnMsg).not.toContain('secret_header_token');
+      expect(warnMsg).not.toContain('\n    at ');
+    } finally {
+      warnSpy.mockRestore();
+      errSpy.mockRestore();
     }
   });
 });
