@@ -25,6 +25,19 @@ export interface CustomerAuthenticatedRequest extends Request {
   };
 }
 
+export const extractCustomerToken = (req: Request): string | undefined => {
+  const cookieToken = req.cookies?.[CUSTOMER_COOKIE_NAME];
+  if (typeof cookieToken === 'string' && cookieToken.trim()) {
+    return cookieToken.trim();
+  }
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  return undefined;
+};
+
 export const signCustomerToken = (payload: CustomerJwtPayload): string => {
   return jwt.sign(payload, env.jwtSecret, {
     expiresIn: '24h',
@@ -45,7 +58,7 @@ export const requireCustomer = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const token = req.cookies?.[CUSTOMER_COOKIE_NAME];
+    const token = extractCustomerToken(req);
     if (!token) {
       res.status(401).json({
         success: false,

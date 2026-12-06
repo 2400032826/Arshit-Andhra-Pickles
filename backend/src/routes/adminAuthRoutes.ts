@@ -95,6 +95,7 @@ router.post(
 
       res.json({
         success: true,
+        token,
         admin: {
           id: admin._id.toString(),
           email: admin.email,

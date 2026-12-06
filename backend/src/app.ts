@@ -9,6 +9,7 @@ import { noSqlSanitize } from './middleware/sanitize';
 import { HttpError, errorHandler, notFoundHandler } from './middleware/errorHandler';
 import publicStoreRoutes from './routes/publicStoreRoutes';
 import customerAuthRoutes from './routes/customerAuthRoutes';
+import customerProfileRoutes from './routes/customerProfileRoutes';
 import cartOrderRoutes from './routes/cartOrderRoutes';
 import adminAuthRoutes from './routes/adminAuthRoutes';
 import adminCatalogRoutes from './routes/adminCatalogRoutes';
@@ -80,6 +81,8 @@ export const createApp = () => {
 
   // Storefront & Customer Auth APIs (Storefront origin)
   app.use('/api/auth', customerCors, customerAuthRoutes);
+  app.use('/api/customer', customerCors, customerProfileRoutes);
+  app.use('/customer', customerCors, customerProfileRoutes);
   app.use('/api', customerCors, publicStoreRoutes);
   app.use('/api', customerCors, cartOrderRoutes);
 

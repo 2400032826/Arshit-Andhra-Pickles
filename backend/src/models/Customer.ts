@@ -28,8 +28,6 @@ const CustomerSchema = new Schema<ICustomer>(
     mobile: {
       type: String,
       trim: true,
-      unique: true,
-      sparse: true,
       match: [/^[6-9]\d{9}$/, 'Invalid 10-digit Indian mobile number'],
     },
     sessionVersion: {
@@ -41,6 +39,14 @@ const CustomerSchema = new Schema<ICustomer>(
     },
   },
   { timestamps: true }
+);
+
+CustomerSchema.index(
+  { mobile: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { mobile: { $type: 'string' } },
+  }
 );
 
 export const Customer = mongoose.model<ICustomer>('Customer', CustomerSchema);

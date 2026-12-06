@@ -4,7 +4,12 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Lock } from 'lucide-react';
-import { api, getErrorMessage } from '../lib/api';
+import {
+  api,
+  clearAdminFallbackToken,
+  getErrorMessage,
+  setAdminFallbackToken,
+} from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { useToast } from '../context/ToastContext';
 
@@ -32,11 +37,24 @@ export const AdminLoginPage: React.FC = () => {
   const onSubmit = async (values: LoginForm) => {
     setLoading(true);
     setErrorMsg('');
+    clearAdminFallbackToken();
     try {
-      await api.post('/admin/login', values);
+      const { data } = await api.post<{ token?: string }>('/admin/login', values);
+
+      // Prefer httpOnly cookie; if blocked cross-site by browser, fall back to session Bearer token
+      try {
+        await api.get('/admin/me');
+      } catch {
+        if (data?.token) {
+          setAdminFallbackToken(data.token);
+          await api.get('/admin/me');
+        }
+      }
+
       showToast('Signed in to Admin Panel', 'success');
       navigate('/', { replace: true });
     } catch (err) {
+      clearAdminFallbackToken();
       setErrorMsg(getErrorMessage(err, 'Invalid email or password.'));
     } finally {
       setLoading(false);

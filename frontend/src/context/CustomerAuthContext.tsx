@@ -1,6 +1,10 @@
 import React, { createContext, useCallback, useContext } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../lib/api';
+import {
+  api,
+  clearCustomerFallbackToken,
+  setCustomerFallbackToken,
+} from '../lib/api';
 
 export interface CustomerSession {
   id: string;
@@ -36,6 +40,17 @@ interface CustomerAuthContextValue {
 
 const CustomerAuthContext = createContext<CustomerAuthContextValue | undefined>(undefined);
 
+const fetchProfileOrNull = async (): Promise<CustomerSession | null> => {
+  try {
+    const { data } = await api.get<{ success: boolean; customer: CustomerSession }>(
+      '/customer/profile'
+    );
+    return data.customer || null;
+  } catch {
+    return null;
+  }
+};
+
 export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const queryClient = useQueryClient();
 
@@ -47,7 +62,17 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
           authenticated: boolean;
           customer: CustomerSession | null;
         }>('/auth/session');
-        return data.authenticated ? data.customer : null;
+
+        if (!data.authenticated || !data.customer) {
+          clearCustomerFallbackToken();
+          return null;
+        }
+
+        // Hydrate full customer profile from /api/customer/profile on bootstrap/refresh
+        const profile = await fetchProfileOrNull();
+        const resolved = profile || data.customer;
+        queryClient.setQueryData(['customer-profile', resolved.id], resolved);
+        return resolved;
       } catch {
         return null;
       }
@@ -67,17 +92,39 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const verifyOtp = useCallback(
     async (payload: VerifyOtpPayload) => {
-      const { data } = await api.post<{ customer: CustomerSession }>('/auth/verify-otp', payload);
-      queryClient.setQueryData(['customer-me'], data.customer);
-      return data.customer;
+      clearCustomerFallbackToken();
+      const { data } = await api.post<{ customer: CustomerSession; token?: string }>(
+        '/auth/verify-otp',
+        payload
+      );
+
+      // Prefer httpOnly cookie; if blocked cross-site by browser, fall back to 24h Bearer token
+      let loadedProfile = await fetchProfileOrNull();
+      if (!loadedProfile && data.token) {
+        setCustomerFallbackToken(data.token);
+        loadedProfile = await fetchProfileOrNull();
+      }
+
+      const resolved = loadedProfile || data.customer;
+      queryClient.setQueryData(['customer-me'], resolved);
+      if (resolved?.id) {
+        queryClient.setQueryData(['customer-profile', resolved.id], resolved);
+      }
+      return resolved;
     },
     [queryClient]
   );
 
   const updateProfile = useCallback(
     async (payload: { name: string; mobile: string }) => {
-      const { data } = await api.patch<{ customer: CustomerSession }>('/customer/profile', payload);
+      const { data } = await api.patch<{ customer: CustomerSession }>(
+        '/customer/profile',
+        payload
+      );
       queryClient.setQueryData(['customer-me'], data.customer);
+      if (data.customer?.id) {
+        queryClient.setQueryData(['customer-profile', data.customer.id], data.customer);
+      }
       return data.customer;
     },
     [queryClient]
@@ -87,8 +134,9 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     try {
       await api.post('/auth/logout');
     } catch {
-      // ignore network error; still clear local session cache
+      // ignore network error; still clear local session state
     }
+    clearCustomerFallbackToken();
     queryClient.setQueryData(['customer-me'], null);
     queryClient.removeQueries({ queryKey: ['my-orders'] });
     queryClient.removeQueries({ queryKey: ['my-order-detail'] });
@@ -97,6 +145,7 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const refreshSession = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ['customer-me'] });
+    await queryClient.invalidateQueries({ queryKey: ['customer-profile'] });
   }, [queryClient]);
 
   return (

@@ -19,7 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, clearAdminFallbackToken } from '../lib/api';
 import { useToast } from '../context/ToastContext';
 
 interface AdminSession {
@@ -59,6 +59,7 @@ export const AdminLayout: React.FC = () => {
   }
 
   if (meQuery.isError || !meQuery.data) {
+    clearAdminFallbackToken();
     return <Navigate to="/login" replace />;
   }
 
@@ -68,6 +69,7 @@ export const AdminLayout: React.FC = () => {
     } catch {
       // ignore
     }
+    clearAdminFallbackToken();
     queryClient.removeQueries({ queryKey: ['admin-me'] });
     showToast('Logged out successfully', 'info');
     navigate('/login', { replace: true });

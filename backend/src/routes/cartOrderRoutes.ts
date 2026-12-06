@@ -13,11 +13,6 @@ import {
   CustomerAuthenticatedRequest,
   requireCustomer,
 } from '../middleware/customerAuth';
-import {
-  getAuthenticatedCustomerProfile,
-  updateAuthenticatedCustomerProfile,
-  updateProfileSchema,
-} from '../services/customerProfileService';
 import { normalizeIndianMobile } from '../utils/phone';
 
 const router = Router();
@@ -352,45 +347,6 @@ const enrichOrdersWithProductImages = async <
     })),
   }));
 };
-
-// Customer Profile routes under /api/customer/profile
-router.get(
-  '/customer/profile',
-  requireCustomer,
-  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      await getAuthenticatedCustomerProfile(req, res);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.patch(
-  '/customer/profile',
-  requireCustomer,
-  validateBody(updateProfileSchema),
-  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      await updateAuthenticatedCustomerProfile(req, res);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.put(
-  '/customer/profile',
-  requireCustomer,
-  validateBody(updateProfileSchema),
-  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      await updateAuthenticatedCustomerProfile(req, res);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
 
 // GET /api/orders/my (logged-in customer's own orders only)
 router.get(

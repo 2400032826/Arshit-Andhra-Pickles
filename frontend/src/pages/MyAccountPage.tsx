@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { api, getErrorMessage, getFieldErrors } from '../lib/api';
 import { OrderRecord } from '../types';
-import { useCustomerAuth } from '../context/CustomerAuthContext';
+import { CustomerSession, useCustomerAuth } from '../context/CustomerAuthContext';
 import { useToast } from '../context/ToastContext';
 import { Breadcrumbs } from '../components/ui/Breadcrumbs';
 import { Button } from '../components/ui/Button';
@@ -38,18 +38,32 @@ export const MyAccountPage: React.FC = () => {
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; mobile?: string }>({});
   const [formError, setFormError] = useState('');
 
-  useEffect(() => {
-    if (searchParams.get('edit') === 'true') {
-      setEditing(true);
-    }
-  }, [searchParams]);
+  const profileQuery = useQuery({
+    queryKey: ['customer-profile', customer?.id],
+    enabled: Boolean(customer),
+    queryFn: async () => {
+      const { data } = await api.get<{ customer: CustomerSession }>('/customer/profile');
+      return data.customer;
+    },
+  });
+
+  const activeProfile = profileQuery.data || customer;
+  const isProfileIncomplete = Boolean(
+    activeProfile && (!activeProfile.name?.trim() || !activeProfile.mobile?.trim())
+  );
 
   useEffect(() => {
-    if (customer) {
-      setNameInput(customer.name || '');
-      setMobileInput(customer.mobile || '');
+    if (searchParams.get('edit') === 'true' || isProfileIncomplete) {
+      setEditing(true);
     }
-  }, [customer]);
+  }, [searchParams, isProfileIncomplete]);
+
+  useEffect(() => {
+    if (activeProfile) {
+      setNameInput(activeProfile.name || '');
+      setMobileInput(activeProfile.mobile || '');
+    }
+  }, [activeProfile]);
 
   const recentOrdersQuery = useQuery({
     queryKey: ['my-orders', customer?.id],
@@ -102,8 +116,8 @@ export const MyAccountPage: React.FC = () => {
 
   const handleCancelEdit = () => {
     setEditing(false);
-    setNameInput(customer?.name || '');
-    setMobileInput(customer?.mobile || '');
+    setNameInput(activeProfile?.name || '');
+    setMobileInput(activeProfile?.mobile || '');
     setFieldErrors({});
     setFormError('');
     if (searchParams.has('edit')) {
@@ -149,11 +163,11 @@ export const MyAccountPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-maroon-700/15 pb-4">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-12 h-12 rounded-full bg-maroon-700 text-gold-300 flex items-center justify-center shrink-0 font-heading text-xl font-bold">
-                  {(customer.name || customer.email || 'C').charAt(0).toUpperCase()}
+                  {(activeProfile?.name || activeProfile?.email || 'C').charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0">
                   <h2 className="font-heading text-xl sm:text-2xl font-bold text-maroon-700 truncate">
-                    {customer.name || 'Valued Customer'}
+                    {activeProfile?.name || 'Complete Your Profile'}
                   </h2>
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-leaf-700">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Verified 24h Session
@@ -176,6 +190,11 @@ export const MyAccountPage: React.FC = () => {
 
             {editing ? (
               <form onSubmit={handleSaveProfile} className="space-y-4" noValidate>
+                {isProfileIncomplete && (
+                  <div className="rounded-btn bg-gold-300/35 border border-gold-500/45 p-3 text-xs sm:text-sm text-maroon-900 font-medium">
+                    Please complete and save your full name and 10-digit mobile number for faster checkout and order updates.
+                  </div>
+                )}
                 <div>
                   <label
                     htmlFor="profile-name"
@@ -235,7 +254,7 @@ export const MyAccountPage: React.FC = () => {
                     Verified Email Address (locked to your account)
                   </label>
                   <div className="rounded-btn border border-maroon-700/15 bg-cream-50/70 px-3.5 py-2.5 text-sm text-ink-600 break-all">
-                    {customer.email}
+                    {activeProfile?.email}
                   </div>
                 </div>
 
@@ -266,7 +285,7 @@ export const MyAccountPage: React.FC = () => {
                     <User className="w-3.5 h-3.5 text-maroon-700" /> Full Name
                   </dt>
                   <dd className="text-sm font-semibold text-ink-900 break-words">
-                    {customer.name || 'Not added yet — click Edit Profile'}
+                    {activeProfile?.name || 'Not added yet — click Edit Profile'}
                   </dd>
                 </div>
 
@@ -275,7 +294,7 @@ export const MyAccountPage: React.FC = () => {
                     <Phone className="w-3.5 h-3.5 text-maroon-700" /> Mobile Number
                   </dt>
                   <dd className="text-sm font-semibold text-ink-900">
-                    {customer.mobile ? `+91 ${customer.mobile}` : 'Not added yet — click Edit Profile'}
+                    {activeProfile?.mobile ? `+91 ${activeProfile.mobile}` : 'Not added yet — click Edit Profile'}
                   </dd>
                 </div>
 
@@ -284,7 +303,7 @@ export const MyAccountPage: React.FC = () => {
                     <Mail className="w-3.5 h-3.5 text-maroon-700" /> Verified Email Address
                   </dt>
                   <dd className="text-sm font-semibold text-ink-900 break-all">
-                    {customer.email}
+                    {activeProfile?.email}
                   </dd>
                 </div>
 
@@ -293,7 +312,7 @@ export const MyAccountPage: React.FC = () => {
                     <Calendar className="w-3.5 h-3.5 text-maroon-700" /> Account Created
                   </dt>
                   <dd className="text-sm font-semibold text-ink-900">
-                    {customer.createdAt ? formatDateOnlyIST(customer.createdAt) : 'Active Customer'}
+                    {activeProfile?.createdAt ? formatDateOnlyIST(activeProfile.createdAt) : 'Active Customer'}
                   </dd>
                 </div>
 
@@ -302,7 +321,7 @@ export const MyAccountPage: React.FC = () => {
                     <ShieldCheck className="w-3.5 h-3.5 text-leaf-700" /> Last Sign-In
                   </dt>
                   <dd className="text-sm font-semibold text-ink-900">
-                    {customer.lastLoginAt ? formatDateIST(customer.lastLoginAt) : 'Current session'}
+                    {activeProfile?.lastLoginAt ? formatDateIST(activeProfile.lastLoginAt) : 'Current session'}
                   </dd>
                 </div>
               </dl>

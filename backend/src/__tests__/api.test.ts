@@ -90,6 +90,17 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
     adminCookie = loginRes.headers['set-cookie'][0];
     expect(adminCookie).toContain('HttpOnly');
 
+    // Admin /api/admin/me works via httpOnly cookie and Bearer fallback (for browsers blocking cross-site cookies)
+    const adminToken = loginRes.body.token as string;
+    expect(adminToken).toBeTruthy();
+    const adminMeCookie = await request(app).get('/api/admin/me').set('Cookie', adminCookie);
+    expect(adminMeCookie.status).toBe(200);
+    const adminMeBearer = await request(app)
+      .get('/api/admin/me')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminMeBearer.status).toBe(200);
+    expect(adminMeBearer.body.admin.email).toBe('owner@arshitpickles.test');
+
     // Create active product
     const prodRes = await request(app)
       .post('/api/admin/products')
@@ -827,13 +838,33 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
       expect(setCookie).toContain('HttpOnly');
       expect(setCookie).toContain('Max-Age=86400'); // 24 hours persistent session
 
-      // 4. Session persists across requests & customer can view/edit profile
+      // 4. Session persists across requests & customer can view/edit profile (both /api/customer/profile and /customer/profile)
+      const unauthProfileApi = await request(app).get('/api/customer/profile');
+      expect(unauthProfileApi.status).toBe(401);
+      const unauthProfileAlias = await request(app).get('/customer/profile');
+      expect(unauthProfileAlias.status).toBe(401);
+
       const profileRes = await request(app)
         .get('/api/customer/profile')
         .set('Cookie', setCookie);
       expect(profileRes.status).toBe(200);
       expect(profileRes.body.customer.name).toBe('Lakshmi Devi');
       expect(profileRes.body.customer.mobile).toBe(regMobile);
+
+      const profileAliasRes = await request(app)
+        .get('/customer/profile')
+        .set('Cookie', setCookie);
+      expect(profileAliasRes.status).toBe(200);
+      expect(profileAliasRes.body.customer.name).toBe('Lakshmi Devi');
+
+      // Bearer token fallback (when cross-origin cookies are blocked) also loads/saves profile & respects logout
+      const bearerToken = verifyRes.body.token as string;
+      expect(bearerToken).toBeTruthy();
+      const bearerProfileRes = await request(app)
+        .get('/api/customer/profile')
+        .set('Authorization', `Bearer ${bearerToken}`);
+      expect(bearerProfileRes.status).toBe(200);
+      expect(bearerProfileRes.body.customer.email).toBe(regEmail);
 
       // Reject updating profile to Kiran's mobile number (9876543210)
       const dupProfileRes = await request(app)
@@ -903,6 +934,11 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
       const replaySession = await request(app).get('/api/auth/session').set('Cookie', setCookie);
       expect(replaySession.status).toBe(200);
       expect(replaySession.body.authenticated).toBe(false);
+
+      const replayBearerProfile = await request(app)
+        .get('/api/customer/profile')
+        .set('Authorization', `Bearer ${bearerToken}`);
+      expect(replayBearerProfile.status).toBe(401);
 
       // 8. Expired JWT session is rejected
       const expiredJwt = jwt.sign(

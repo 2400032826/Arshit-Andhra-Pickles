@@ -7,6 +7,7 @@ import {
   CUSTOMER_COOKIE_NAME,
   CustomerAuthenticatedRequest,
   CustomerJwtPayload,
+  extractCustomerToken,
   getCustomerCookieOptions,
   requireCustomer,
   signCustomerToken,
@@ -167,6 +168,7 @@ router.post(
 
       res.json({
         success: true,
+        token,
         customer: formatCustomerPayload(customer),
       });
     } catch (err) {
@@ -178,7 +180,7 @@ router.post(
 // POST /api/auth/logout (immediately invalidates server sessionVersion + clears cookie)
 router.post('/logout', async (req: Request, res: Response) => {
   try {
-    const token = req.cookies?.[CUSTOMER_COOKIE_NAME];
+    const token = extractCustomerToken(req);
     if (token) {
       const decoded = jwt.verify(token, env.jwtSecret) as CustomerJwtPayload;
       if (decoded?.sub && decoded.type === 'customer') {
@@ -213,7 +215,7 @@ router.get('/me', requireCustomer, (req: CustomerAuthenticatedRequest, res: Resp
 // GET /api/auth/session (200 soft check for browser bootstrap without 401 console error)
 router.get('/session', async (req: Request, res: Response) => {
   try {
-    const token = req.cookies?.[CUSTOMER_COOKIE_NAME];
+    const token = extractCustomerToken(req);
     if (!token) {
       res.json({ authenticated: false, customer: null });
       return;

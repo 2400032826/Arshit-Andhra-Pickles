@@ -20,6 +20,19 @@ export interface AuthenticatedRequest extends Request {
   };
 }
 
+export const extractAdminToken = (req: Request): string | undefined => {
+  const cookieToken = req.cookies?.[ADMIN_COOKIE_NAME];
+  if (typeof cookieToken === 'string' && cookieToken.trim()) {
+    return cookieToken.trim();
+  }
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  return undefined;
+};
+
 export const signAdminToken = (payload: AdminJwtPayload): string => {
   return jwt.sign(payload, env.jwtSecret, {
     expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'],
@@ -32,7 +45,7 @@ export const requireAdmin = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const token = req.cookies?.[ADMIN_COOKIE_NAME];
+    const token = extractAdminToken(req);
     if (!token) {
       res.status(401).json({ message: 'Authentication required.' });
       return;
