@@ -44,6 +44,7 @@ router.get('/storefront/settings', async (_req: Request, res: Response, next: Ne
       deliveryCharge: s.deliveryCharge,
       freeDeliveryThreshold: s.freeDeliveryThreshold,
       minimumOrderAmount: s.minimumOrderAmount,
+      estimatedDeliveryDays: s.estimatedDeliveryDays ?? null,
       paymentConfig: {
         codEnabled: s.paymentConfig.codEnabled,
         upiEnabled: s.paymentConfig.upiEnabled,

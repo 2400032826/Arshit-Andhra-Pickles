@@ -4,11 +4,13 @@ import { env } from '../config/env';
 import { Customer } from '../models/Customer';
 
 export const CUSTOMER_COOKIE_NAME = 'aap_customer_token';
+export const CUSTOMER_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export interface CustomerJwtPayload {
   sub: string;
   email: string;
   type: 'customer';
+  sv: number;
 }
 
 export interface CustomerAuthenticatedRequest extends Request {
@@ -17,14 +19,25 @@ export interface CustomerAuthenticatedRequest extends Request {
     email: string;
     name?: string;
     mobile?: string;
+    sessionVersion: number;
+    createdAt?: Date;
+    lastLoginAt?: Date;
   };
 }
 
 export const signCustomerToken = (payload: CustomerJwtPayload): string => {
   return jwt.sign(payload, env.jwtSecret, {
-    expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'],
+    expiresIn: '24h',
   });
 };
+
+export const getCustomerCookieOptions = (includeMaxAge = true) => ({
+  httpOnly: true,
+  secure: env.isProd,
+  sameSite: (env.isProd ? 'none' : 'lax') as 'none' | 'lax',
+  path: '/',
+  ...(includeMaxAge ? { maxAge: CUSTOMER_SESSION_MAX_AGE_MS } : {}),
+});
 
 export const requireCustomer = async (
   req: CustomerAuthenticatedRequest,
@@ -36,7 +49,7 @@ export const requireCustomer = async (
     if (!token) {
       res.status(401).json({
         success: false,
-        message: 'Please verify your email with an OTP to continue.',
+        message: 'Please sign in with your verified email OTP to continue.',
       });
       return;
     }
@@ -59,11 +72,23 @@ export const requireCustomer = async (
       return;
     }
 
+    const currentVersion = customer.sessionVersion ?? 1;
+    if (decoded.sv !== currentVersion) {
+      res.status(401).json({
+        success: false,
+        message: 'Your session has been signed out or expired. Please log in again.',
+      });
+      return;
+    }
+
     req.customer = {
       id: customer._id.toString(),
       email: customer.email,
       name: customer.name,
       mobile: customer.mobile,
+      sessionVersion: currentVersion,
+      createdAt: customer.createdAt,
+      lastLoginAt: customer.lastLoginAt,
     };
     next();
   } catch {

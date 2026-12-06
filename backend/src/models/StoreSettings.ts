@@ -59,6 +59,7 @@ export interface IStoreSettings extends Document {
   deliveryCharge: number;
   freeDeliveryThreshold: number;
   minimumOrderAmount: number;
+  estimatedDeliveryDays?: number | null;
   paymentConfig: {
     codEnabled: boolean;
     upiEnabled: boolean;
@@ -158,6 +159,7 @@ const StoreSettingsSchema = new Schema<IStoreSettings>(
     deliveryCharge: { type: Number, default: 60, min: 0 },
     freeDeliveryThreshold: { type: Number, default: 999, min: 0 },
     minimumOrderAmount: { type: Number, default: 0, min: 0 },
+    estimatedDeliveryDays: { type: Number, default: null, min: 1, max: 60 },
     paymentConfig: {
       codEnabled: { type: Boolean, default: true },
       upiEnabled: { type: Boolean, default: false },

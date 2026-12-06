@@ -10,6 +10,8 @@ import {
   User,
   LogOut,
   Package,
+  PackageSearch,
+  Pencil,
   ChevronDown,
   Phone,
   MapPin,
@@ -215,59 +217,91 @@ export const Header: React.FC = () => {
               </button>
 
               {customer ? (
-                <div className="relative hidden sm:block" ref={accountRef}>
+                <div className="relative" ref={accountRef}>
                   <button
                     type="button"
                     onClick={() => setAccountOpen((v) => !v)}
                     aria-expanded={accountOpen}
-                    className={`inline-flex items-center gap-1.5 rounded-btn border px-3 py-2 min-h-[44px] md:min-h-[40px] text-xs font-semibold max-w-[200px] transition-colors ${
+                    aria-label="Customer account menu"
+                    className={`inline-flex items-center gap-1.5 rounded-btn border px-2.5 sm:px-3 py-2 min-h-[44px] md:min-h-[40px] text-xs font-semibold max-w-[200px] transition-colors ${
                       transparentMode
                         ? 'border-gold-300/50 bg-maroon-900/40 text-cream-50 hover:bg-maroon-900/60'
                         : 'border-maroon-700/20 bg-cream-100/70 text-maroon-700 hover:bg-cream-100'
                     }`}
                   >
                     <User className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{customer.email}</span>
+                    <span className="hidden sm:inline truncate">
+                      {customer.name || customer.email}
+                    </span>
                     <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                   </button>
                   {accountOpen && (
-                    <div className="absolute right-0 mt-2 w-56 rounded-card bg-cream-50 border border-gold-500/35 shadow-warm-lg py-2 z-50">
-                      <div className="px-4 py-2 border-b border-maroon-700/10">
-                        <p className="text-[11px] text-ink-600">Signed in as</p>
-                        <p className="text-xs font-semibold text-ink-900 truncate">
-                          {customer.email}
-                        </p>
+                    <div className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-card bg-cream-50 border border-gold-500/35 shadow-warm-lg py-2 z-50">
+                      <div className="px-4 py-2.5 border-b border-maroon-700/10">
+                        {customer.name && (
+                          <p className="text-xs font-bold text-maroon-700 truncate">
+                            {customer.name}
+                          </p>
+                        )}
+                        <p className="text-[11px] text-ink-600 truncate">{customer.email}</p>
                       </div>
+                      <Link
+                        to="/account"
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-ink-900 hover:bg-cream-100 hover:text-maroon-700 min-h-[44px]"
+                      >
+                        <User className="w-4 h-4 shrink-0" />
+                        My Profile
+                      </Link>
                       <Link
                         to="/my-orders"
                         onClick={() => setAccountOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-ink-900 hover:bg-cream-100 hover:text-maroon-700"
+                        className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-ink-900 hover:bg-cream-100 hover:text-maroon-700 min-h-[44px]"
                       >
-                        <Package className="w-4 h-4" />
+                        <Package className="w-4 h-4 shrink-0" />
                         My Orders
                       </Link>
-                      <button
-                        type="button"
-                        onClick={handleLogout}
-                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-nonveg-600 hover:bg-nonveg-600/10 text-left"
+                      <Link
+                        to="/track-order"
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-ink-900 hover:bg-cream-100 hover:text-maroon-700 min-h-[44px]"
                       >
-                        <LogOut className="w-4 h-4" />
-                        Logout
-                      </button>
+                        <PackageSearch className="w-4 h-4 shrink-0" />
+                        Track Orders
+                      </Link>
+                      <Link
+                        to="/account?edit=true"
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-ink-900 hover:bg-cream-100 hover:text-maroon-700 min-h-[44px]"
+                      >
+                        <Pencil className="w-4 h-4 shrink-0" />
+                        Edit Profile
+                      </Link>
+                      <div className="border-t border-maroon-700/10 mt-1 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-nonveg-600 hover:bg-nonveg-600/10 text-left min-h-[44px]"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
+                          Logout
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
               ) : (
                 <Link
-                  to="/my-orders"
-                  className={`hidden sm:inline-flex items-center gap-1.5 rounded-btn border px-3 py-2 min-h-[44px] md:min-h-[40px] text-xs font-semibold transition-colors ${
+                  to="/account"
+                  aria-label="Sign In or Register"
+                  className={`inline-flex items-center gap-1.5 rounded-btn border px-2.5 sm:px-3 py-2 min-h-[44px] md:min-h-[40px] text-xs font-semibold transition-colors ${
                     transparentMode
                       ? 'border-gold-300/50 bg-maroon-900/35 text-cream-50 hover:bg-maroon-900/60'
                       : 'border-maroon-700/20 text-maroon-700 hover:bg-cream-100'
                   }`}
                 >
-                  <User className="w-4 h-4" />
-                  <span>My Orders</span>
+                  <User className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">Sign In</span>
                 </Link>
               )}
 
@@ -361,18 +395,31 @@ export const Header: React.FC = () => {
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-gold-500/20 bg-cream-50 px-4 py-4 space-y-2 shadow-warm-lg">
+          <div className="lg:hidden border-t border-gold-500/20 bg-cream-50 px-4 py-4 space-y-1.5 shadow-warm-lg max-h-[80vh] overflow-y-auto">
             {customer && (
-              <div className="px-4 py-2.5 rounded-btn bg-cream-100 text-xs">
+              <div className="px-4 py-3 rounded-btn bg-cream-100 text-xs mb-2">
                 <span className="text-ink-600 block">Signed in as</span>
-                <strong className="text-maroon-700">{customer.email}</strong>
+                {customer.name && (
+                  <strong className="text-maroon-700 text-sm block">{customer.name}</strong>
+                )}
+                <span className="text-ink-900 font-medium break-all">{customer.email}</span>
               </div>
             )}
             {[
               { to: '/', label: 'Home' },
               { to: '/shop', label: 'Shop Pickles' },
-              { to: '/my-orders', label: customer ? 'My Orders' : 'Sign In / My Orders' },
-              { to: '/track-order', label: 'Track Order' },
+              ...(customer
+                ? [
+                    { to: '/account', label: 'My Profile' },
+                    { to: '/my-orders', label: 'My Orders' },
+                    { to: '/track-order', label: 'Track Orders' },
+                    { to: '/account?edit=true', label: 'Edit Profile' },
+                  ]
+                : [
+                    { to: '/account', label: 'Sign In / Register' },
+                    { to: '/my-orders', label: 'My Orders' },
+                    { to: '/track-order', label: 'Track Order' },
+                  ]),
               { to: '/about', label: 'About Us' },
               { to: '/contact', label: 'Contact Us' },
               { to: '/cart', label: 'My Cart' },
@@ -381,7 +428,7 @@ export const Header: React.FC = () => {
                 key={item.to}
                 to={item.to}
                 onClick={() => setMobileMenuOpen(false)}
-                className="block px-4 py-3 rounded-btn text-base font-medium text-ink-900 hover:bg-cream-100 hover:text-maroon-700"
+                className="flex items-center px-4 py-2.5 min-h-[44px] rounded-btn text-base font-medium text-ink-900 hover:bg-cream-100 hover:text-maroon-700"
               >
                 {item.label}
               </Link>
@@ -390,7 +437,7 @@ export const Header: React.FC = () => {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full text-left px-4 py-3 rounded-btn text-base font-medium text-nonveg-600 hover:bg-nonveg-600/10"
+                className="w-full text-left px-4 py-2.5 min-h-[44px] rounded-btn text-base font-medium text-nonveg-600 hover:bg-nonveg-600/10"
               >
                 Logout
               </button>

@@ -15,6 +15,7 @@ const TABS = [
   'Confirmed',
   'Preparing',
   'Dispatched',
+  'Out for Delivery',
   'Delivered',
   'Cancelled',
 ] as const;
@@ -28,6 +29,7 @@ export const getStatusBadgeClass = (status: OrderStatus) => {
     case 'Preparing':
     case 'Ready for Dispatch':
     case 'Shipped':
+    case 'Out for Delivery':
       return 'bg-gold-500/25 text-maroon-900 border-gold-500/40';
     case 'Delivered':
       return 'bg-leaf-700/15 text-leaf-700 border-leaf-700/30';

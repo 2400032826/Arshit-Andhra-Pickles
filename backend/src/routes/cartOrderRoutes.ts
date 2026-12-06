@@ -13,16 +13,14 @@ import {
   CustomerAuthenticatedRequest,
   requireCustomer,
 } from '../middleware/customerAuth';
+import {
+  getAuthenticatedCustomerProfile,
+  updateAuthenticatedCustomerProfile,
+  updateProfileSchema,
+} from '../services/customerProfileService';
+import { normalizeIndianMobile } from '../utils/phone';
 
 const router = Router();
-
-const normalizeIndianMobile = (raw: string): string => {
-  let digits = String(raw || '').replace(/[\s\-()]/g, '');
-  if (digits.startsWith('+91')) digits = digits.slice(3);
-  else if (digits.startsWith('91') && digits.length === 12) digits = digits.slice(2);
-  else if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1);
-  return digits.trim();
-};
 
 const optionalString = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
@@ -253,6 +251,12 @@ router.post(
       // Verified email comes strictly from authenticated session
       const verifiedEmail = req.customer!.email;
 
+      // Only compute expectedDeliveryDate if admin explicitly configured estimatedDeliveryDays
+      const expectedDeliveryDate =
+        typeof settings.estimatedDeliveryDays === 'number' && settings.estimatedDeliveryDays > 0
+          ? new Date(Date.now() + settings.estimatedDeliveryDays * 24 * 60 * 60 * 1000)
+          : undefined;
+
       const order = await Order.create({
         orderNumber,
         idempotencyKey,
@@ -278,6 +282,7 @@ router.post(
         paymentStatus,
         upiReference: paymentMethod === 'UPI' ? upiReference : undefined,
         status: 'Pending',
+        ...(expectedDeliveryDate ? { expectedDeliveryDate } : {}),
         statusHistory: [
           {
             status: 'Pending',
@@ -288,10 +293,14 @@ router.post(
         ],
       });
 
-      // Keep customer profile enriched with latest name & mobile
+      // Keep customer profile enriched without violating unique mobile constraint
+      const existingMobileOwner = await Customer.findOne({
+        mobile: customer.mobile,
+        _id: { $ne: req.customer!.id },
+      }).lean();
       await Customer.findByIdAndUpdate(req.customer!.id, {
         name: customer.fullName,
-        mobile: customer.mobile,
+        ...(!existingMobileOwner ? { mobile: customer.mobile } : {}),
       });
 
       const whatsappUrl = buildOrderWhatsAppUrl(settings.whatsappNumber, order);
@@ -309,6 +318,80 @@ router.post(
   }
 );
 
+const enrichOrdersWithProductImages = async <
+  T extends { items: Array<{ product?: unknown; imageUrl?: string }> },
+>(
+  orders: T[]
+): Promise<T[]> => {
+  const missingProductIds = new Set<string>();
+  for (const ord of orders) {
+    for (const item of ord.items) {
+      if (!item.imageUrl && item.product) {
+        missingProductIds.add(String(item.product));
+      }
+    }
+  }
+
+  if (missingProductIds.size === 0) return orders;
+
+  const products = await Product.find({
+    _id: { $in: Array.from(missingProductIds) },
+  })
+    .select('images')
+    .lean();
+
+  const imageMap = new Map(
+    products.map((p) => [p._id.toString(), p.images?.[0]?.url || ''])
+  );
+
+  return orders.map((ord) => ({
+    ...ord,
+    items: ord.items.map((item) => ({
+      ...item,
+      imageUrl: item.imageUrl || (item.product ? imageMap.get(String(item.product)) : undefined),
+    })),
+  }));
+};
+
+// Customer Profile routes under /api/customer/profile
+router.get(
+  '/customer/profile',
+  requireCustomer,
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await getAuthenticatedCustomerProfile(req, res);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.patch(
+  '/customer/profile',
+  requireCustomer,
+  validateBody(updateProfileSchema),
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await updateAuthenticatedCustomerProfile(req, res);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put(
+  '/customer/profile',
+  requireCustomer,
+  validateBody(updateProfileSchema),
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await updateAuthenticatedCustomerProfile(req, res);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 // GET /api/orders/my (logged-in customer's own orders only)
 router.get(
   '/orders/my',
@@ -320,7 +403,8 @@ router.get(
         .lean();
 
       const settings = await getOrCreateDefaultSettings();
-      const enriched = orders.map((ord) => ({
+      const withImages = await enrichOrdersWithProductImages(orders);
+      const enriched = withImages.map((ord) => ({
         ...ord,
         whatsappUrl: buildOrderWhatsAppUrl(settings.whatsappNumber, ord as never),
       }));
@@ -328,6 +412,39 @@ router.get(
       res.json({
         success: true,
         orders: enriched,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// GET /api/orders/my/:orderNumber (single order strictly owned by authenticated customer)
+router.get(
+  '/orders/my/:orderNumber',
+  requireCustomer,
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const normalizedNumber = String(req.params.orderNumber || '').trim().toUpperCase();
+      const order = await Order.findOne({
+        orderNumber: normalizedNumber,
+        customerId: req.customer!.id,
+      }).lean();
+
+      if (!order) {
+        throw new HttpError(404, 'Order not found.');
+      }
+
+      const settings = await getOrCreateDefaultSettings();
+      const [withImages] = await enrichOrdersWithProductImages([order]);
+
+      res.json({
+        success: true,
+        order: {
+          ...withImages,
+          whatsappUrl: buildOrderWhatsAppUrl(settings.whatsappNumber, withImages as never),
+        },
+        storeWhatsapp: settings.whatsappNumber,
       });
     } catch (err) {
       next(err);
@@ -350,7 +467,7 @@ router.post(
         'customer.mobile': mobile,
       })
         .select(
-          'orderNumber status statusHistory items subtotal discountTotal deliveryCharge grandTotal hasUnconfirmedItems paymentMethod paymentStatus createdAt updatedAt customer.fullName customer.villageOrCity customer.state'
+          'orderNumber status statusHistory expectedDeliveryDate items subtotal discountTotal deliveryCharge grandTotal hasUnconfirmedItems paymentMethod paymentStatus createdAt updatedAt customer.fullName customer.villageOrCity customer.district customer.state customer.pinCode'
         )
         .lean();
 
@@ -362,10 +479,11 @@ router.post(
       }
 
       const settings = await getOrCreateDefaultSettings();
+      const [withImages] = await enrichOrdersWithProductImages([order]);
 
       res.json({
         success: true,
-        order,
+        order: withImages,
         storeWhatsapp: settings.whatsappNumber,
       });
     } catch (err) {

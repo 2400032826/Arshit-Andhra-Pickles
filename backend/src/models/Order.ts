@@ -7,6 +7,7 @@ export type OrderStatus =
   | 'Preparing'
   | 'Ready for Dispatch'
   | 'Shipped'
+  | 'Out for Delivery'
   | 'Delivered'
   | 'Cancelled';
 
@@ -34,6 +35,7 @@ export interface IOrderItem {
   isCustomRequest: boolean;
   productName: string;
   productSlug?: string;
+  imageUrl?: string;
   foodType: FoodType;
   packSizeLabel: string;
   quantity: number;
@@ -80,6 +82,7 @@ export interface IOrder extends Document {
   upiReference?: string;
   status: OrderStatus;
   statusHistory: IStatusHistoryEntry[];
+  expectedDeliveryDate?: Date;
   internalNotes: string;
   createdAt: Date;
   updatedAt: Date;
@@ -113,6 +116,7 @@ const OrderItemSchema = new Schema<IOrderItem>(
     isCustomRequest: { type: Boolean, default: false },
     productName: { type: String, required: true, trim: true },
     productSlug: { type: String, trim: true },
+    imageUrl: { type: String, trim: true },
     foodType: { type: String, enum: ['VEG', 'NON-VEG'], required: true },
     packSizeLabel: { type: String, required: true, trim: true },
     quantity: { type: Number, required: true, min: 1, max: 100 },
@@ -138,6 +142,7 @@ const StatusHistorySchema = new Schema<IStatusHistoryEntry>(
         'Preparing',
         'Ready for Dispatch',
         'Shipped',
+        'Out for Delivery',
         'Delivered',
         'Cancelled',
       ],
@@ -224,6 +229,7 @@ const OrderSchema = new Schema<IOrder>(
         'Preparing',
         'Ready for Dispatch',
         'Shipped',
+        'Out for Delivery',
         'Delivered',
         'Cancelled',
       ],
@@ -233,6 +239,9 @@ const OrderSchema = new Schema<IOrder>(
     statusHistory: {
       type: [StatusHistorySchema],
       default: [],
+    },
+    expectedDeliveryDate: {
+      type: Date,
     },
     internalNotes: {
       type: String,

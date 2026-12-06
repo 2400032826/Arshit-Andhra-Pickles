@@ -56,6 +56,7 @@ const settingsSchema = z.object({
   deliveryCharge: z.number().min(0),
   freeDeliveryThreshold: z.number().min(0),
   minimumOrderAmount: z.number().min(0),
+  estimatedDeliveryDays: z.number().int().min(1).max(60).nullable().optional(),
   paymentConfig: z.object({
     codEnabled: z.boolean(),
     upiEnabled: z.boolean(),

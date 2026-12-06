@@ -48,6 +48,25 @@ export const getBlurPlaceholderUrl = (url?: string): string | undefined => {
   return url.replace('/upload/', '/upload/e_blur:800,q_20,w_40,f_auto/');
 };
 
+export const normalizeIndianMobile = (raw: string): string => {
+  let digits = String(raw || '').replace(/[\s\-()]/g, '');
+  if (digits.startsWith('+91')) digits = digits.slice(3);
+  else if (digits.startsWith('91') && digits.length === 12) digits = digits.slice(2);
+  else if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1);
+  return digits.trim();
+};
+
+export const formatDateOnlyIST = (dateStr: string): string => {
+  try {
+    return new Date(dateStr).toLocaleDateString('en-IN', {
+      dateStyle: 'medium',
+      timeZone: 'Asia/Kolkata',
+    });
+  } catch {
+    return dateStr;
+  }
+};
+
 export const formatDateIST = (dateStr: string): string => {
   try {
     return new Date(dateStr).toLocaleString('en-IN', {

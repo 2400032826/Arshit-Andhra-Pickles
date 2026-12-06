@@ -363,7 +363,7 @@ export const AdminSettingsPage: React.FC = () => {
         <h2 className="font-heading text-lg font-bold text-maroon-700">
           Delivery, Custom Batches &amp; Payments
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label className="block text-xs font-semibold mb-1">Delivery Charge (₹)</label>
             <input
@@ -394,6 +394,25 @@ export const AdminSettingsPage: React.FC = () => {
               value={form.minimumOrderAmount}
               onChange={(e) =>
                 setForm({ ...form, minimumOrderAmount: Number(e.target.value) })
+              }
+              className="w-full rounded-btn border border-maroon-700/20 bg-cream-50 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">
+              Est. Delivery Days (blank = manual)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={60}
+              placeholder="e.g. 4"
+              value={form.estimatedDeliveryDays ?? ''}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  estimatedDeliveryDays: e.target.value ? Number(e.target.value) : null,
+                })
               }
               className="w-full rounded-btn border border-maroon-700/20 bg-cream-50 px-3 py-2 text-sm"
             />

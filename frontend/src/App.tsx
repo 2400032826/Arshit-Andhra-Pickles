@@ -25,6 +25,9 @@ const OrderTrackingPage = lazy(() =>
 const MyOrdersPage = lazy(() =>
   import('./pages/MyOrdersPage').then((m) => ({ default: m.MyOrdersPage }))
 );
+const MyAccountPage = lazy(() =>
+  import('./pages/MyAccountPage').then((m) => ({ default: m.MyAccountPage }))
+);
 const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 const ContactPage = lazy(() =>
   import('./pages/ContactPage').then((m) => ({ default: m.ContactPage }))
@@ -77,6 +80,8 @@ export const App: React.FC = () => (
                       element={<OrderConfirmationPage />}
                     />
                     <Route path="/my-orders" element={<MyOrdersPage />} />
+                    <Route path="/account" element={<MyAccountPage />} />
+                    <Route path="/profile" element={<MyAccountPage />} />
                     <Route path="/track-order" element={<OrderTrackingPage />} />
                     <Route path="/about" element={<AboutPage />} />
                     <Route path="/contact" element={<ContactPage />} />

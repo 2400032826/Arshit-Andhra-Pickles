@@ -7,17 +7,44 @@ import {
   CUSTOMER_COOKIE_NAME,
   CustomerAuthenticatedRequest,
   CustomerJwtPayload,
+  getCustomerCookieOptions,
   requireCustomer,
   signCustomerToken,
 } from '../middleware/customerAuth';
 import { validateBody } from '../middleware/validate';
 import { requestCustomerOtp, verifyCustomerOtp } from '../services/otpService';
+import {
+  formatCustomerPayload,
+  getAuthenticatedCustomerProfile,
+  updateAuthenticatedCustomerProfile,
+  updateProfileSchema,
+} from '../services/customerProfileService';
 import { env } from '../config/env';
+import { HttpError } from '../middleware/errorHandler';
+import { normalizeIndianMobile } from '../utils/phone';
 
 const router = Router();
 
+const optionalNameSchema = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string().trim().min(2, 'Full name must be at least 2 characters').max(100).optional()
+);
+
+const optionalMobileSchema = z.preprocess(
+  (v) => {
+    if (typeof v !== 'string' || v.trim() === '') return undefined;
+    return normalizeIndianMobile(v);
+  },
+  z
+    .string()
+    .regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number (starting with 6-9)')
+    .optional()
+);
+
 const requestOtpSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address').max(160),
+  name: optionalNameSchema,
+  mobile: optionalMobileSchema,
 });
 
 const verifyOtpSchema = z.object({
@@ -26,6 +53,8 @@ const verifyOtpSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{6}$/, 'Enter the 6-digit verification code'),
+  name: optionalNameSchema,
+  mobile: optionalMobileSchema,
 });
 
 const otpIpLimiter = rateLimit({
@@ -46,8 +75,29 @@ router.post(
   validateBody(requestOtpSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const result = await requestCustomerOtp(req.body.email);
-      // Generic response — never reveals whether customer record already exists
+      const normalizedEmail = String(req.body.email || '').trim().toLowerCase();
+      const mobile = req.body.mobile as string | undefined;
+
+      if (mobile) {
+        const conflict = await Customer.findOne({
+          mobile,
+          email: { $ne: normalizedEmail },
+        }).lean();
+        if (conflict) {
+          throw new HttpError(
+            409,
+            'This mobile number is already registered with another email address.',
+            [
+              {
+                field: 'mobile',
+                message: 'This mobile number is already registered with another account.',
+              },
+            ]
+          );
+        }
+      }
+
+      const result = await requestCustomerOtp(normalizedEmail);
       res.json({
         success: true,
         message: 'A 6-digit verification code has been sent to your email address.',
@@ -67,14 +117,41 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const verifiedEmail = await verifyCustomerOtp(req.body.email, req.body.otp);
+      const name = req.body.name as string | undefined;
+      const mobile = req.body.mobile as string | undefined;
+
+      if (mobile) {
+        const conflict = await Customer.findOne({
+          mobile,
+          email: { $ne: verifiedEmail },
+        }).lean();
+        if (conflict) {
+          throw new HttpError(
+            409,
+            'This mobile number is already registered with another account.',
+            [
+              {
+                field: 'mobile',
+                message: 'This mobile number is already registered with another account.',
+              },
+            ]
+          );
+        }
+      }
 
       let customer = await Customer.findOne({ email: verifiedEmail });
       if (!customer) {
         customer = await Customer.create({
           email: verifiedEmail,
+          ...(name ? { name } : {}),
+          ...(mobile ? { mobile } : {}),
+          sessionVersion: 1,
           lastLoginAt: new Date(),
         });
       } else {
+        if (name) customer.name = name;
+        if (mobile) customer.mobile = mobile;
+        if (!customer.sessionVersion) customer.sessionVersion = 1;
         customer.lastLoginAt = new Date();
         await customer.save();
       }
@@ -83,24 +160,14 @@ router.post(
         sub: customer._id.toString(),
         email: customer.email,
         type: 'customer',
+        sv: customer.sessionVersion ?? 1,
       });
 
-      res.cookie(CUSTOMER_COOKIE_NAME, token, {
-        httpOnly: true,
-        secure: env.isProd,
-        sameSite: env.isProd ? 'none' : 'lax',
-        maxAge: 14 * 24 * 60 * 60 * 1000,
-        path: '/',
-      });
+      res.cookie(CUSTOMER_COOKIE_NAME, token, getCustomerCookieOptions(true));
 
       res.json({
         success: true,
-        customer: {
-          id: customer._id.toString(),
-          email: customer.email,
-          name: customer.name || '',
-          mobile: customer.mobile || '',
-        },
+        customer: formatCustomerPayload(customer),
       });
     } catch (err) {
       next(err);
@@ -108,14 +175,21 @@ router.post(
   }
 );
 
-// POST /api/auth/logout
-router.post('/logout', (_req: Request, res: Response) => {
-  res.clearCookie(CUSTOMER_COOKIE_NAME, {
-    httpOnly: true,
-    secure: env.isProd,
-    sameSite: env.isProd ? 'none' : 'lax',
-    path: '/',
-  });
+// POST /api/auth/logout (immediately invalidates server sessionVersion + clears cookie)
+router.post('/logout', async (req: Request, res: Response) => {
+  try {
+    const token = req.cookies?.[CUSTOMER_COOKIE_NAME];
+    if (token) {
+      const decoded = jwt.verify(token, env.jwtSecret) as CustomerJwtPayload;
+      if (decoded?.sub && decoded.type === 'customer') {
+        await Customer.findByIdAndUpdate(decoded.sub, { $inc: { sessionVersion: 1 } });
+      }
+    }
+  } catch {
+    // Even if token is expired/invalid, always clear the cookie cleanly
+  }
+
+  res.clearCookie(CUSTOMER_COOKIE_NAME, getCustomerCookieOptions(false));
   res.json({ success: true, message: 'Signed out successfully.' });
 });
 
@@ -123,7 +197,16 @@ router.post('/logout', (_req: Request, res: Response) => {
 router.get('/me', requireCustomer, (req: CustomerAuthenticatedRequest, res: Response) => {
   res.json({
     success: true,
-    customer: req.customer,
+    customer: req.customer
+      ? formatCustomerPayload({
+          id: req.customer.id,
+          email: req.customer.email,
+          name: req.customer.name,
+          mobile: req.customer.mobile,
+          createdAt: req.customer.createdAt,
+          lastLoginAt: req.customer.lastLoginAt,
+        })
+      : null,
   });
 });
 
@@ -140,23 +223,59 @@ router.get('/session', async (req: Request, res: Response) => {
       res.json({ authenticated: false, customer: null });
       return;
     }
-    const customer = await Customer.findById(decoded.sub).select('email name mobile').lean();
-    if (!customer) {
+    const customer = await Customer.findById(decoded.sub)
+      .select('email name mobile sessionVersion createdAt lastLoginAt')
+      .lean();
+    if (!customer || decoded.sv !== (customer.sessionVersion ?? 1)) {
       res.json({ authenticated: false, customer: null });
       return;
     }
     res.json({
       authenticated: true,
-      customer: {
-        id: customer._id.toString(),
-        email: customer.email,
-        name: customer.name || '',
-        mobile: customer.mobile || '',
-      },
+      customer: formatCustomerPayload(customer),
     });
   } catch {
     res.json({ authenticated: false, customer: null });
   }
 });
+
+// Profile endpoints under /api/auth/profile
+router.get(
+  '/profile',
+  requireCustomer,
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await getAuthenticatedCustomerProfile(req, res);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.patch(
+  '/profile',
+  requireCustomer,
+  validateBody(updateProfileSchema),
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await updateAuthenticatedCustomerProfile(req, res);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.put(
+  '/profile',
+  requireCustomer,
+  validateBody(updateProfileSchema),
+  async (req: CustomerAuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await updateAuthenticatedCustomerProfile(req, res);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 export default router;

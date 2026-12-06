@@ -274,7 +274,7 @@ export const CheckoutPage: React.FC = () => {
   );
 
   return (
-    <div className="max-w-container mx-auto px-4 sm:px-6 py-8 md:py-12">
+    <div className="max-w-container mx-auto px-4 sm:px-6 py-8 md:py-12 pb-24 md:pb-12">
       <Breadcrumbs items={[{ label: 'Cart', to: '/cart' }, { label: 'Checkout' }]} />
 
       <div className="mb-8">
@@ -333,9 +333,9 @@ export const CheckoutPage: React.FC = () => {
             <div className="h-64 rounded-card skeleton-shimmer" />
           ) : !customer ? (
             <OtpLoginCard
-              title="Step 1: Verify Your Email to Continue"
-              subtitle="Enter your email address to receive a one-time 6-digit verification code. No password or registration needed."
-              onSuccess={() => showToast('Email verified! Complete your delivery details below.', 'success')}
+              title="Step 1: Sign In with Email OTP to Continue"
+              subtitle="Enter your full name, 10-digit mobile number, and email address for a 6-digit verification code. Your session stays active for 24 hours."
+              onSuccess={() => showToast('Account verified! Complete your delivery details below.', 'success')}
             />
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">

@@ -4,6 +4,7 @@ export interface ICustomer extends Document {
   email: string;
   name?: string;
   mobile?: string;
+  sessionVersion: number;
   lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -27,7 +28,13 @@ const CustomerSchema = new Schema<ICustomer>(
     mobile: {
       type: String,
       trim: true,
+      unique: true,
+      sparse: true,
       match: [/^[6-9]\d{9}$/, 'Invalid 10-digit Indian mobile number'],
+    },
+    sessionVersion: {
+      type: Number,
+      default: 1,
     },
     lastLoginAt: {
       type: Date,

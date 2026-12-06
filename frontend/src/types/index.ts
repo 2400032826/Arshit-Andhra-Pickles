@@ -6,6 +6,7 @@ export type OrderStatus =
   | 'Preparing'
   | 'Ready for Dispatch'
   | 'Shipped'
+  | 'Out for Delivery'
   | 'Delivered'
   | 'Cancelled';
 
@@ -117,6 +118,7 @@ export interface StoreSettingsPublic {
   deliveryCharge: number;
   freeDeliveryThreshold: number;
   minimumOrderAmount: number;
+  estimatedDeliveryDays?: number | null;
   paymentConfig: {
     codEnabled: boolean;
     upiEnabled: boolean;
@@ -211,6 +213,7 @@ export interface OrderRecord {
     isCustomRequest: boolean;
     productName: string;
     productSlug?: string;
+    imageUrl?: string;
     foodType: FoodType;
     packSizeLabel: string;
     quantity: number;
@@ -250,6 +253,7 @@ export interface OrderRecord {
     note?: string;
     updatedBy?: string;
   }>;
+  expectedDeliveryDate?: string;
   internalNotes: string;
   createdAt: string;
   updatedAt: string;

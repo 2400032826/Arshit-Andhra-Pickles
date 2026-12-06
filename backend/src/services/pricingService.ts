@@ -247,6 +247,7 @@ export const calculateCartFromDB = async (
       isCustomRequest: false,
       productName: product.name,
       productSlug: product.slug,
+      imageUrl: product.images?.[0]?.url || undefined,
       foodType: product.foodType,
       packSizeLabel: pack.label,
       quantity: qty,

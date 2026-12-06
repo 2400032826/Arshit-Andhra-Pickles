@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mail, ShieldCheck, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Mail, ShieldCheck, RefreshCw, ArrowLeft, User, Phone } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useCustomerAuth } from '../../context/CustomerAuthContext';
-import { getErrorMessage } from '../../lib/api';
+import { getErrorMessage, getFieldErrors } from '../../lib/api';
+import { normalizeIndianMobile } from '../../lib/utils';
 
 interface OtpLoginCardProps {
   title?: string;
@@ -10,18 +11,27 @@ interface OtpLoginCardProps {
   onSuccess?: () => void;
 }
 
+interface FieldErrors {
+  name?: string;
+  mobile?: string;
+  email?: string;
+}
+
 export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
-  title = 'Sign in with Email OTP',
-  subtitle = 'No password or sign-up needed. Enter your email to receive a 6-digit verification code.',
+  title = 'Sign In or Register with Email OTP',
+  subtitle = 'Enter your name, 10-digit mobile number, and email address. We will send a 6-digit OTP to verify your account and keep you signed in for 24 hours.',
   onSuccess,
 }) => {
   const { requestOtp, verifyOtp } = useCustomerAuth();
 
-  const [step, setStep] = useState<'email' | 'otp'>('email');
+  const [step, setStep] = useState<'details' | 'otp'>('details');
+  const [name, setName] = useState('');
+  const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [cooldown, setCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
 
@@ -35,26 +45,67 @@ export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
     return () => clearInterval(timer);
   }, [cooldown]);
 
+  const validateDetails = (): {
+    cleanName: string;
+    cleanMobile: string;
+    cleanEmail: string;
+  } | null => {
+    const cleanName = name.trim();
+    const cleanMobile = normalizeIndianMobile(mobile);
+    const cleanEmail = email.trim().toLowerCase();
+    const nextErrors: FieldErrors = {};
+
+    if (cleanName.length < 2 || cleanName.length > 100) {
+      nextErrors.name = 'Enter your full name (minimum 2 characters).';
+    }
+    if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
+      nextErrors.mobile = 'Enter a valid 10-digit Indian mobile number.';
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      nextErrors.email = 'Enter a valid email address.';
+    }
+
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      return null;
+    }
+
+    return { cleanName, cleanMobile, cleanEmail };
+  };
+
   const handleSendOtp = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const cleaned = email.trim().toLowerCase();
-    if (!cleaned || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
-      setErrorMsg('Please enter a valid email address.');
-      return;
-    }
+    const validated = validateDetails();
+    if (!validated) return;
 
     setLoading(true);
     setErrorMsg('');
     setInfoMsg('');
     try {
-      const res = await requestOtp(cleaned);
-      setEmail(cleaned);
+      const res = await requestOtp({
+        name: validated.cleanName,
+        mobile: validated.cleanMobile,
+        email: validated.cleanEmail,
+      });
+      setName(validated.cleanName);
+      setMobile(validated.cleanMobile);
+      setEmail(validated.cleanEmail);
       setStep('otp');
       setDigits(['', '', '', '', '', '']);
       setCooldown(res.cooldownSeconds || 60);
       setInfoMsg(res.message || 'Verification code sent! Check your inbox (valid for 5 minutes).');
       setTimeout(() => inputRefs.current[0]?.focus(), 80);
     } catch (err) {
+      const serverFields = getFieldErrors(err);
+      if (serverFields.length > 0) {
+        const mapped: FieldErrors = {};
+        for (const f of serverFields) {
+          if (f.field === 'name' || f.field === 'mobile' || f.field === 'email') {
+            mapped[f.field] = f.message;
+          }
+        }
+        setFieldErrors((prev) => ({ ...prev, ...mapped }));
+      }
       setErrorMsg(getErrorMessage(err, 'Unable to send verification code. Please try again.'));
     } finally {
       setLoading(false);
@@ -66,7 +117,12 @@ export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
     setLoading(true);
     setErrorMsg('');
     try {
-      await verifyOtp(email, code);
+      await verifyOtp({
+        email,
+        otp: code,
+        name: name.trim() || undefined,
+        mobile: normalizeIndianMobile(mobile) || undefined,
+      });
       onSuccess?.();
     } catch (err) {
       setErrorMsg(getErrorMessage(err, 'Invalid or expired verification code.'));
@@ -139,18 +195,70 @@ export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
   };
 
   return (
-    <div className="rounded-card bg-cream-100/70 border border-gold-500/35 p-6 sm:p-8 shadow-warm space-y-5">
+    <div className="rounded-card bg-cream-100/70 border border-gold-500/35 p-4 sm:p-8 shadow-warm space-y-5 w-full max-w-full overflow-hidden">
       <div className="space-y-1.5">
         <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-maroon-700">
-          <ShieldCheck className="w-4 h-4 text-leaf-700" />
-          Email Verification
+          <ShieldCheck className="w-4 h-4 text-leaf-700 shrink-0" />
+          Customer Sign In &amp; Verification
         </div>
-        <h2 className="font-heading text-2xl font-bold text-maroon-700">{title}</h2>
-        <p className="text-sm text-ink-600">{subtitle}</p>
+        <h2 className="font-heading text-xl sm:text-2xl font-bold text-maroon-700">{title}</h2>
+        <p className="text-sm text-ink-600 leading-relaxed">{subtitle}</p>
       </div>
 
-      {step === 'email' ? (
-        <form onSubmit={handleSendOtp} className="space-y-4">
+      {step === 'details' ? (
+        <form onSubmit={handleSendOtp} className="space-y-4" noValidate>
+          <div>
+            <label htmlFor="otp-name" className="block text-sm font-medium text-ink-900 mb-1.5">
+              Full Name *
+            </label>
+            <div className="relative">
+              <User className="w-4 h-4 text-ink-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                id="otp-name"
+                type="text"
+                required
+                autoComplete="name"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: undefined }));
+                }}
+                placeholder="e.g. Kiran Kumar"
+                className="w-full min-h-[46px] rounded-btn border border-maroon-700/20 bg-cream-50 pl-10 pr-4 py-2.5 text-base sm:text-sm text-ink-900 focus:border-maroon-700 focus:outline-none"
+              />
+            </div>
+            {fieldErrors.name && (
+              <p className="text-xs text-nonveg-600 mt-1">{fieldErrors.name}</p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="otp-mobile" className="block text-sm font-medium text-ink-900 mb-1.5">
+              10-Digit Mobile Number *
+            </label>
+            <div className="relative">
+              <Phone className="w-4 h-4 text-ink-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                id="otp-mobile"
+                type="tel"
+                inputMode="numeric"
+                required
+                autoComplete="tel"
+                maxLength={14}
+                value={mobile}
+                onChange={(e) => {
+                  setMobile(e.target.value);
+                  if (fieldErrors.mobile) setFieldErrors((p) => ({ ...p, mobile: undefined }));
+                }}
+                placeholder="e.g. 9876543210"
+                className="w-full min-h-[46px] rounded-btn border border-maroon-700/20 bg-cream-50 pl-10 pr-4 py-2.5 text-base sm:text-sm text-ink-900 focus:border-maroon-700 focus:outline-none"
+              />
+            </div>
+            {fieldErrors.mobile && (
+              <p className="text-xs text-nonveg-600 mt-1">{fieldErrors.mobile}</p>
+            )}
+          </div>
+
           <div>
             <label htmlFor="otp-email" className="block text-sm font-medium text-ink-900 mb-1.5">
               Email Address *
@@ -163,17 +271,23 @@ export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
                 required
                 autoComplete="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+                }}
                 placeholder="you@example.com"
-                className="w-full rounded-btn border border-maroon-700/20 bg-cream-50 pl-10 pr-4 py-3 text-sm text-ink-900 focus:border-maroon-700 focus:outline-none"
+                className="w-full min-h-[46px] rounded-btn border border-maroon-700/20 bg-cream-50 pl-10 pr-4 py-2.5 text-base sm:text-sm text-ink-900 focus:border-maroon-700 focus:outline-none"
               />
             </div>
+            {fieldErrors.email && (
+              <p className="text-xs text-nonveg-600 mt-1">{fieldErrors.email}</p>
+            )}
           </div>
 
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-btn bg-nonveg-600/10 border border-nonveg-600/30 p-3 text-xs font-medium text-nonveg-600"
+              className="rounded-btn bg-nonveg-600/10 border border-nonveg-600/30 p-3 text-xs sm:text-sm font-medium text-nonveg-600"
             >
               {errorMsg}
             </div>
@@ -185,25 +299,30 @@ export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
         </form>
       ) : (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2 text-xs bg-cream-50 rounded-btn px-3.5 py-2.5 border border-maroon-700/15">
-            <span>
-              Code sent to <strong className="text-maroon-700">{email}</strong>
-            </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs bg-cream-50 rounded-btn px-3.5 py-2.5 border border-maroon-700/15">
+            <div className="min-w-0">
+              <p className="text-ink-600">
+                Code sent to <strong className="text-maroon-700 break-all">{email}</strong>
+              </p>
+              <p className="text-[11px] text-ink-600 truncate">
+                {name} • +91 {mobile}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => {
-                setStep('email');
+                setStep('details');
                 setErrorMsg('');
                 setInfoMsg('');
               }}
-              className="inline-flex items-center gap-1 text-maroon-700 font-semibold hover:underline shrink-0"
+              className="inline-flex items-center gap-1 text-maroon-700 font-semibold hover:underline shrink-0 py-1 min-h-[36px]"
             >
-              <ArrowLeft className="w-3 h-3" /> Change email
+              <ArrowLeft className="w-3.5 h-3.5" /> Change details
             </button>
           </div>
 
           {infoMsg && (
-            <div className="rounded-btn bg-leaf-700/10 border border-leaf-700/30 p-3 text-xs font-medium text-leaf-700">
+            <div className="rounded-btn bg-leaf-700/10 border border-leaf-700/30 p-3 text-xs sm:text-sm font-medium text-leaf-700">
               {infoMsg}
             </div>
           )}
@@ -212,7 +331,7 @@ export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
             <label className="block text-sm font-medium text-ink-900 mb-2">
               Enter 6-Digit Verification Code
             </label>
-            <div className="grid grid-cols-6 gap-2 sm:gap-3">
+            <div className="grid grid-cols-6 gap-1.5 sm:gap-3">
               {digits.map((digit, idx) => (
                 <input
                   key={idx}
@@ -229,19 +348,19 @@ export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
                   onChange={(e) => handleDigitChange(idx, e.target.value)}
                   onKeyDown={(e) => handleKeyDown(idx, e)}
                   onPaste={handlePaste}
-                  className="h-12 sm:h-14 text-center text-lg sm:text-xl font-bold rounded-btn border-2 border-maroon-700/25 bg-cream-50 text-maroon-700 focus:border-maroon-700 focus:outline-none"
+                  className="w-full min-w-0 h-11 sm:h-14 text-center text-base sm:text-xl font-bold rounded-btn border-2 border-maroon-700/25 bg-cream-50 text-maroon-700 focus:border-maroon-700 focus:outline-none"
                 />
               ))}
             </div>
             <p className="text-[11px] text-ink-600 mt-2">
-              Valid for 5 minutes. Do not share this code with anyone.
+              Valid for 5 minutes. Session stays signed in securely for 24 hours.
             </p>
           </div>
 
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-btn bg-nonveg-600/10 border border-nonveg-600/30 p-3 text-xs font-medium text-nonveg-600"
+              className="rounded-btn bg-nonveg-600/10 border border-nonveg-600/30 p-3 text-xs sm:text-sm font-medium text-nonveg-600"
             >
               {errorMsg}
             </div>
@@ -269,7 +388,7 @@ export const OtpLoginCard: React.FC<OtpLoginCardProps> = ({
                 type="button"
                 disabled={loading}
                 onClick={() => void handleSendOtp()}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-maroon-700 hover:underline disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-maroon-700 hover:underline disabled:opacity-50 min-h-[44px] px-3"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Resend Verification Code

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import nodemailer from 'nodemailer';
+import jwt from 'jsonwebtoken';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../app';
 import { connectDB, disconnectDB } from '../config/db';
@@ -773,6 +774,149 @@ describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data,
       env.gmailScript.url = prevScriptUrl;
       env.gmailScript.secret = prevScriptSecret;
       env.smtp.pass = prevSmtpPass;
+    }
+  });
+
+  it('supports full customer registration (name+mobile+email), 24h session persistence, logout server-side invalidation, expired session check, profile editing, duplicate mobile protection, and Out for Delivery tracking sync', async () => {
+    let capturedOtp = '';
+    const spy = vi
+      .spyOn(emailService, 'sendOtpEmail')
+      .mockImplementation(async ({ otp }) => {
+        capturedOtp = otp;
+      });
+
+    try {
+      const regEmail = 'lakshmi.devi@gmail.com';
+      const regMobile = '9988776655';
+      await Customer.deleteMany({ email: regEmail });
+      await OtpToken.deleteMany({ email: regEmail });
+
+      // 1. Validation rejects invalid mobile on registration OTP request
+      const badMobileReq = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ name: 'Lakshmi Devi', mobile: '12345', email: regEmail });
+      expect(badMobileReq.status).toBe(400);
+
+      // 2. Duplicate mobile belonging to Kiran (9876543210) is rejected before sending OTP
+      const dupMobileReq = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ name: 'Lakshmi Devi', mobile: '9876543210', email: regEmail });
+      expect(dupMobileReq.status).toBe(409);
+
+      // 3. Valid registration OTP request + verification sets 24h persistent cookie & saves name/mobile
+      const reqOtpRes = await request(app)
+        .post('/api/auth/request-otp')
+        .send({ name: 'Lakshmi Devi', mobile: '+91 9988776655', email: regEmail });
+      expect(reqOtpRes.status).toBe(200);
+      expect(capturedOtp).toMatch(/^\d{6}$/);
+
+      const verifyRes = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({
+          name: 'Lakshmi Devi',
+          mobile: '9988776655',
+          email: regEmail,
+          otp: capturedOtp,
+        });
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.customer.name).toBe('Lakshmi Devi');
+      expect(verifyRes.body.customer.mobile).toBe(regMobile);
+      expect(verifyRes.body.customer.createdAt).toBeTruthy();
+
+      const setCookie = verifyRes.headers['set-cookie'][0];
+      expect(setCookie).toContain('HttpOnly');
+      expect(setCookie).toContain('Max-Age=86400'); // 24 hours persistent session
+
+      // 4. Session persists across requests & customer can view/edit profile
+      const profileRes = await request(app)
+        .get('/api/customer/profile')
+        .set('Cookie', setCookie);
+      expect(profileRes.status).toBe(200);
+      expect(profileRes.body.customer.name).toBe('Lakshmi Devi');
+      expect(profileRes.body.customer.mobile).toBe(regMobile);
+
+      // Reject updating profile to Kiran's mobile number (9876543210)
+      const dupProfileRes = await request(app)
+        .patch('/api/customer/profile')
+        .set('Cookie', setCookie)
+        .send({ name: 'Lakshmi Devi', mobile: '9876543210' });
+      expect(dupProfileRes.status).toBe(409);
+
+      const updateProfileRes = await request(app)
+        .patch('/api/customer/profile')
+        .set('Cookie', setCookie)
+        .send({ name: 'Lakshmi Narayana', mobile: '9988776654' });
+      expect(updateProfileRes.status).toBe(200);
+      expect(updateProfileRes.body.customer.name).toBe('Lakshmi Narayana');
+      expect(updateProfileRes.body.customer.mobile).toBe('9988776654');
+
+      // 5. Customer cannot access another customer's order via /api/orders/my/:orderNumber
+      const otherOrderRes = await request(app)
+        .get(`/api/orders/my/${createdOrderNumber}`)
+        .set('Cookie', setCookie);
+      expect(otherOrderRes.status).toBe(404);
+
+      // Owner CAN fetch their own order via /api/orders/my/:orderNumber
+      const ownOrderRes = await request(app)
+        .get(`/api/orders/my/${createdOrderNumber}`)
+        .set('Cookie', customerCookie);
+      expect(ownOrderRes.status).toBe(200);
+      expect(ownOrderRes.body.order.orderNumber).toBe(createdOrderNumber);
+
+      // 6. Admin updates status to 'Out for Delivery' + expectedDeliveryDate; visible to customer & public tracking
+      const targetDeliveryIso = new Date('2026-12-10T00:00:00.000Z').toISOString();
+      const adminStageRes = await request(app)
+        .patch(`/api/admin/orders/${createdOrderId}/status`)
+        .set('Cookie', adminCookie)
+        .send({
+          status: 'Out for Delivery',
+          note: 'Out for delivery via local courier',
+          expectedDeliveryDate: targetDeliveryIso,
+        });
+      expect(adminStageRes.status).toBe(200);
+      expect(adminStageRes.body.order.status).toBe('Out for Delivery');
+      expect(adminStageRes.body.order.expectedDeliveryDate).toBe(targetDeliveryIso);
+
+      const trackedByOwner = await request(app)
+        .get(`/api/orders/my/${createdOrderNumber}`)
+        .set('Cookie', customerCookie);
+      expect(trackedByOwner.status).toBe(200);
+      expect(trackedByOwner.body.order.status).toBe('Out for Delivery');
+      expect(trackedByOwner.body.order.expectedDeliveryDate).toBe(targetDeliveryIso);
+
+      const trackedByGuest = await request(app)
+        .post('/api/orders/track')
+        .send({ orderNumber: createdOrderNumber, mobile: '9876543210' });
+      expect(trackedByGuest.status).toBe(200);
+      expect(trackedByGuest.body.order.status).toBe('Out for Delivery');
+      expect(trackedByGuest.body.order.expectedDeliveryDate).toBe(targetDeliveryIso);
+
+      // 7. Logout immediately invalidates server-side sessionVersion even if old cookie is replayed
+      const logoutRes = await request(app)
+        .post('/api/auth/logout')
+        .set('Cookie', setCookie);
+      expect(logoutRes.status).toBe(200);
+
+      const replayMe = await request(app).get('/api/auth/me').set('Cookie', setCookie);
+      expect(replayMe.status).toBe(401);
+
+      const replaySession = await request(app).get('/api/auth/session').set('Cookie', setCookie);
+      expect(replaySession.status).toBe(200);
+      expect(replaySession.body.authenticated).toBe(false);
+
+      // 8. Expired JWT session is rejected
+      const expiredJwt = jwt.sign(
+        { sub: verifyRes.body.customer.id, email: regEmail, type: 'customer', sv: 2 },
+        env.jwtSecret,
+        { expiresIn: -10 }
+      );
+      const expiredCookie = `aap_customer_token=${expiredJwt}`;
+      const expiredMe = await request(app).get('/api/auth/me').set('Cookie', expiredCookie);
+      expect(expiredMe.status).toBe(401);
+      const expiredSession = await request(app).get('/api/auth/session').set('Cookie', expiredCookie);
+      expect(expiredSession.body.authenticated).toBe(false);
+    } finally {
+      spy.mockRestore();
     }
   });
 });

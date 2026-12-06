@@ -17,6 +17,7 @@ const STATUSES: OrderStatus[] = [
   'Preparing',
   'Ready for Dispatch',
   'Shipped',
+  'Out for Delivery',
   'Delivered',
   'Cancelled',
 ];
@@ -28,6 +29,7 @@ export const AdminOrderDetailPage: React.FC = () => {
 
   const [newStatus, setNewStatus] = useState<OrderStatus>('Pending');
   const [statusNote, setStatusNote] = useState('');
+  const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<OrderRecord['paymentStatus']>('Pending');
   const [savingStatus, setSavingStatus] = useState(false);
@@ -48,6 +50,11 @@ export const AdminOrderDetailPage: React.FC = () => {
   useEffect(() => {
     if (detailQuery.data?.order) {
       setNewStatus(detailQuery.data.order.status);
+      setExpectedDeliveryDate(
+        detailQuery.data.order.expectedDeliveryDate
+          ? new Date(detailQuery.data.order.expectedDeliveryDate).toISOString().slice(0, 10)
+          : ''
+      );
       setInternalNotes(detailQuery.data.order.internalNotes || '');
       setPaymentStatus(detailQuery.data.order.paymentStatus);
     }
@@ -74,6 +81,9 @@ export const AdminOrderDetailPage: React.FC = () => {
       await api.patch(`/admin/orders/${order._id}/status`, {
         status: newStatus,
         note: statusNote.trim() || undefined,
+        expectedDeliveryDate: expectedDeliveryDate
+          ? new Date(expectedDeliveryDate).toISOString()
+          : null,
       });
       setStatusNote('');
       await queryClient.invalidateQueries({ queryKey: ['admin-order-detail', id] });
@@ -324,6 +334,17 @@ Total: ${formatINR(order.grandTotal)} (${order.paymentMethod})`;
                 value={statusNote}
                 onChange={(e) => setStatusNote(e.target.value)}
                 placeholder="e.g. Packed & handed over to courier"
+                className="w-full rounded-btn border border-maroon-700/20 bg-cream-50 px-3 py-2 text-sm focus:border-maroon-700 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-ink-600 mb-1">
+                Expected Delivery Date (optional)
+              </label>
+              <input
+                type="date"
+                value={expectedDeliveryDate}
+                onChange={(e) => setExpectedDeliveryDate(e.target.value)}
                 className="w-full rounded-btn border border-maroon-700/20 bg-cream-50 px-3 py-2 text-sm focus:border-maroon-700 focus:outline-none"
               />
             </div>

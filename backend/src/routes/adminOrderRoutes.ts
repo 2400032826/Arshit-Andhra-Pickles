@@ -18,6 +18,7 @@ const ORDER_STATUSES: OrderStatus[] = [
   'Preparing',
   'Ready for Dispatch',
   'Shipped',
+  'Out for Delivery',
   'Delivered',
   'Cancelled',
 ];
@@ -140,7 +141,7 @@ router.get('/orders', async (req: Request, res: Response, next: NextFunction) =>
         filter.createdAt = { $gte: last24h };
         filter.status = 'Pending';
       } else if (tab === 'Dispatched') {
-        filter.status = { $in: ['Ready for Dispatch', 'Shipped'] };
+        filter.status = { $in: ['Ready for Dispatch', 'Shipped', 'Out for Delivery'] };
       } else if (ORDER_STATUSES.includes(tab as OrderStatus)) {
         filter.status = tab;
       }
@@ -217,10 +218,12 @@ const statusUpdateSchema = z.object({
     'Preparing',
     'Ready for Dispatch',
     'Shipped',
+    'Out for Delivery',
     'Delivered',
     'Cancelled',
   ]),
   note: z.string().trim().max(300).optional(),
+  expectedDeliveryDate: z.string().trim().nullable().optional(),
 });
 
 // PATCH /api/admin/orders/:id/status
@@ -232,7 +235,7 @@ router.patch(
       const order = await Order.findById(req.params.id);
       if (!order) throw new HttpError(404, 'Order not found.');
 
-      const { status, note } = req.body;
+      const { status, note, expectedDeliveryDate } = req.body;
       order.status = status;
       order.statusHistory.push({
         status,
@@ -240,6 +243,18 @@ router.patch(
         note: note || `Status updated to ${status}`,
         updatedBy: req.admin?.name || 'Admin',
       });
+
+      if (expectedDeliveryDate !== undefined) {
+        if (!expectedDeliveryDate) {
+          order.expectedDeliveryDate = undefined;
+        } else {
+          const parsed = new Date(expectedDeliveryDate);
+          if (Number.isNaN(parsed.getTime())) {
+            throw new HttpError(400, 'Invalid expected delivery date.');
+          }
+          order.expectedDeliveryDate = parsed;
+        }
+      }
 
       await order.save();
       res.json({
@@ -291,6 +306,39 @@ router.patch(
       const order = await Order.findByIdAndUpdate(
         req.params.id,
         { paymentStatus: req.body.paymentStatus },
+        { new: true }
+      );
+      if (!order) throw new HttpError(404, 'Order not found.');
+      res.json({ order });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const deliveryEstimateSchema = z.object({
+  expectedDeliveryDate: z.string().trim().nullable(),
+});
+
+// PATCH /api/admin/orders/:id/delivery-estimate
+router.patch(
+  '/orders/:id/delivery-estimate',
+  validateBody(deliveryEstimateSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const rawDate = req.body.expectedDeliveryDate;
+      let nextDate: Date | undefined;
+      if (rawDate) {
+        const parsed = new Date(rawDate);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new HttpError(400, 'Invalid expected delivery date.');
+        }
+        nextDate = parsed;
+      }
+
+      const order = await Order.findByIdAndUpdate(
+        req.params.id,
+        nextDate ? { $set: { expectedDeliveryDate: nextDate } } : { $unset: { expectedDeliveryDate: 1 } },
         { new: true }
       );
       if (!order) throw new HttpError(404, 'Order not found.');
