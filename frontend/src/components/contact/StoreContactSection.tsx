@@ -64,17 +64,6 @@ export const CompactHomeContactBlock: React.FC = () => {
             Visit or Message Us Anytime
           </h2>
           <OrnamentalDivider />
-          {openStatus.enabled && (
-            <div className="inline-flex items-center gap-2 rounded-pill bg-cream-50 border border-gold-500/35 px-4 py-1.5 text-xs font-medium text-ink-900 mt-1">
-              <span
-                className={`w-2.5 h-2.5 rounded-full ${
-                  openStatus.isOpen ? 'bg-veg-600' : 'bg-nonveg-600'
-                }`}
-              />
-              <span className="font-bold">{openStatus.label}</span>
-              <span className="text-ink-600">• {openStatus.scheduleText}</span>
-            </div>
-          )}
         </div>
 
         <div className="flex flex-wrap justify-center gap-4 sm:gap-6">

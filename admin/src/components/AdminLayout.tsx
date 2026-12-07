@@ -29,7 +29,8 @@ interface AdminSession {
   role: 'admin';
 }
 
-const storefrontUrl = import.meta.env.VITE_STOREFRONT_URL || 'http://localhost:5173';
+const storefrontUrl =
+  import.meta.env.VITE_STOREFRONT_URL || 'https://arshit-andhra-pickles.vercel.app/';
 
 export const AdminLayout: React.FC = () => {
   const navigate = useNavigate();

@@ -154,12 +154,6 @@ export const Footer: React.FC = () => {
                   {settings.address ? `${settings.address} (View on Map)` : 'View Store Location on Map'}
                 </a>
               </li>
-              {openStatus.enabled && (
-                <li className="flex items-start gap-2.5 text-xs text-cream-100/75">
-                  <Clock className="w-4 h-4 text-gold-500 shrink-0 mt-0.5" />
-                  <span>{openStatus.scheduleText}</span>
-                </li>
-              )}
             </ul>
 
             <a
