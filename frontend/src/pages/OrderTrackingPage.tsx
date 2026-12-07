@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   Calendar,
   Check,
   CheckCircle2,
@@ -13,7 +12,6 @@ import {
   MapPin,
   MessageCircle,
   Package,
-  Search,
   ShoppingBag,
   Truck,
   XCircle,
@@ -21,23 +19,13 @@ import {
 import { api, getErrorMessage } from '../lib/api';
 import { OrderRecord } from '../types';
 import { buildGenericWhatsAppUrl, formatINR } from '../lib/utils';
-
-const normalizeMobile = (v: string) => v.replace(/\D/g, '').slice(-10);
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { FoodTypeBadge } from '../components/ui/VegBadge';
+import { OtpLoginCard } from '../components/auth/OtpLoginCard';
+import { useCustomerAuth } from '../context/CustomerAuthContext';
+import { useStorefront } from '../context/StorefrontContext';
 import { useToast } from '../context/ToastContext';
-
-const trackSchema = z.object({
-  orderNumber: z.string().trim().min(4, 'Enter your Order Number (e.g., AAP-2026-0001)'),
-  mobile: z
-    .string()
-    .trim()
-    .transform((v) => normalizeMobile(v))
-    .refine((v) => /^\d{10}$/.test(v), 'Enter a valid 10-digit mobile number'),
-});
-
-type TrackFormValues = z.infer<typeof trackSchema>;
 
 const CANCEL_REASONS = [
   'Ordered by mistake',
@@ -103,13 +91,16 @@ const STATUS_TO_STAGE_INDEX: Record<string, number> = {
 };
 
 export const OrderTrackingPage: React.FC = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { customer, isLoading: authLoading } = useCustomerAuth();
+  const isAuthenticated = Boolean(customer);
+  const { settings } = useStorefront();
   const { showToast } = useToast();
-  const [order, setOrder] = useState<OrderRecord | null>(null);
-  const [trackedMobile, setTrackedMobile] = useState<string>('');
-  const [storeWhatsapp, setStoreWhatsapp] = useState<string>('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const queryClient = useQueryClient();
+
+  const [selectedOrderNumber, setSelectedOrderNumber] = useState<string | null>(
+    searchParams.get('orderNumber')
+  );
   const [historyOpen, setHistoryOpen] = useState(false);
 
   // Cancellation modal state
@@ -118,98 +109,59 @@ export const OrderTrackingPage: React.FC = () => {
   const [cancelComment, setCancelComment] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
-  const {
-    register,
-    handleSubmit,
-    setValue,
-    formState: { errors },
-  } = useForm<TrackFormValues>({
-    resolver: zodResolver(trackSchema),
-    defaultValues: {
-      orderNumber: searchParams.get('orderNumber') || '',
-      mobile: searchParams.get('mobile') || '',
+  const ordersQuery = useQuery({
+    queryKey: ['customer-orders'],
+    queryFn: async () => {
+      const { data } = await api.get<{ orders: OrderRecord[] }>('/customer/orders');
+      return data.orders || [];
     },
+    enabled: isAuthenticated,
+    staleTime: 30 * 1000,
   });
 
-  const performTrack = async (orderNumber: string, mobile: string) => {
-    setErrorMsg(null);
-    setLoading(true);
-    try {
-      const cleanMobile = normalizeMobile(mobile);
-      const { data } = await api.post<{
-        order: OrderRecord;
-        storeWhatsapp: string;
-      }>('/orders/track', {
-        orderNumber: orderNumber.trim().toUpperCase(),
-        mobile: cleanMobile,
-      });
-      setOrder(data.order);
-      setTrackedMobile(cleanMobile);
-      setStoreWhatsapp(data.storeWhatsapp || '');
-    } catch (err) {
-      setOrder(null);
-      setErrorMsg(
-        getErrorMessage(err, 'No matching order found. Please check your Order Number and Mobile.')
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+  const orders = ordersQuery.data || [];
 
   useEffect(() => {
     const qOrder = searchParams.get('orderNumber');
-    const qMobile = searchParams.get('mobile');
-    if (qOrder && qMobile && /^\d{10}$/.test(normalizeMobile(qMobile))) {
-      setValue('orderNumber', qOrder);
-      setValue('mobile', normalizeMobile(qMobile));
-      void performTrack(qOrder, String(qMobile));
+    if (qOrder) {
+      setSelectedOrderNumber(qOrder);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [searchParams]);
 
-  const onSubmit = async (values: TrackFormValues) => {
-    await performTrack(values.orderNumber, values.mobile);
+  const selectedOrder = selectedOrderNumber
+    ? orders.find((o) => o.orderNumber === selectedOrderNumber) || null
+    : null;
+
+  const openOrderDetail = (orderNumber: string) => {
+    setSelectedOrderNumber(orderNumber);
+    setHistoryOpen(false);
+    setSearchParams({ orderNumber });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const backToList = () => {
+    setSelectedOrderNumber(null);
+    setSearchParams({});
   };
 
   const canCancelOrder =
-    order !== null &&
-    (String(order.status) === 'Order Received' || String(order.status) === 'Confirmed');
+    selectedOrder !== null &&
+    (String(selectedOrder.status) === 'Order Received' ||
+      String(selectedOrder.status) === 'Confirmed');
 
   const handleConfirmCancel = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!order || !selectedReason) {
+    if (!selectedOrder || !selectedReason) {
       showToast('Please select a cancellation reason.', 'error');
       return;
     }
     setCancelling(true);
     try {
-      const { data } = await api.post<{
-        order: {
-          orderNumber: string;
-          status: OrderRecord['status'];
-          cancellationReason?: string;
-          cancellationComment?: string;
-          cancelledAt?: string;
-          statusHistory: OrderRecord['statusHistory'];
-        };
-      }>(`/orders/${encodeURIComponent(order.orderNumber)}/cancel`, {
-        mobile: trackedMobile,
+      await api.post(`/orders/${encodeURIComponent(selectedOrder.orderNumber)}/cancel`, {
         reason: selectedReason,
         comment: cancelComment.trim(),
       });
-
-      setOrder((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: data.order.status,
-              cancellationReason: data.order.cancellationReason,
-              cancellationComment: data.order.cancellationComment,
-              cancelledAt: data.order.cancelledAt,
-              statusHistory: data.order.statusHistory,
-            }
-          : prev
-      );
+      await queryClient.invalidateQueries({ queryKey: ['customer-orders'] });
       setCancelModalOpen(false);
       setSelectedReason('');
       setCancelComment('');
@@ -221,14 +173,37 @@ export const OrderTrackingPage: React.FC = () => {
     }
   };
 
-  const currentStageIndex = order ? (STATUS_TO_STAGE_INDEX[order.status] ?? 0) : -1;
-  const isCancelled = order?.status === 'Cancelled';
+  const currentStageIndex = selectedOrder
+    ? (STATUS_TO_STAGE_INDEX[selectedOrder.status] ?? 0)
+    : -1;
+  const isCancelled = selectedOrder?.status === 'Cancelled';
 
   const getStageTimestamp = (matchStatuses: readonly string[]) => {
-    if (!order?.statusHistory) return null;
-    const entry = order.statusHistory.find((h) => matchStatuses.includes(h.status));
+    if (!selectedOrder?.statusHistory) return null;
+    const entry = selectedOrder.statusHistory.find((h) => matchStatuses.includes(h.status));
     return entry ? entry.timestamp : null;
   };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-[60vh] bg-cream-50 flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-maroon-700 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-cream-50 py-10 sm:py-14">
+        <div className="max-w-lg mx-auto px-4">
+          <OtpLoginCard
+            title="Sign In to Track Your Orders"
+            subtitle="Log in with your email OTP to automatically view and track all your orders."
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-cream-50 py-8 sm:py-12">
@@ -239,67 +214,161 @@ export const OrderTrackingPage: React.FC = () => {
               Live Order Tracking
             </span>
             <h1 className="font-heading text-2xl sm:text-3xl font-bold text-maroon-800 mt-1">
-              Track Your Order
+              {selectedOrder ? `Order ${selectedOrder.orderNumber}` : 'Track Your Orders'}
             </h1>
           </div>
-          <Link
-            to="/my-orders"
-            className="text-xs sm:text-sm font-semibold text-maroon-700 hover:underline"
-          >
-            View My Order History →
-          </Link>
+          {selectedOrder ? (
+            <button
+              type="button"
+              onClick={backToList}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-maroon-700 hover:underline"
+            >
+              <ArrowLeft className="w-4 h-4" /> Back to All Orders
+            </button>
+          ) : (
+            <Link
+              to="/my-orders"
+              className="text-xs sm:text-sm font-semibold text-maroon-700 hover:underline"
+            >
+              View Full Order History →
+            </Link>
+          )}
         </div>
 
-        {/* Search / Track Another Order Form */}
-        <form
-          onSubmit={handleSubmit(onSubmit)}
-          className="rounded-card bg-white border border-maroon-700/12 p-5 sm:p-6 shadow-warm-sm space-y-4"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-ink-700 mb-1">
-                Order Number *
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. AAP-2026-0001"
-                {...register('orderNumber')}
-                className="w-full rounded-btn border border-maroon-700/20 bg-cream-50/60 px-3.5 py-2.5 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-maroon-700/25"
-              />
-              {errors.orderNumber && (
-                <p className="text-xs text-nonveg-600 mt-1">{errors.orderNumber.message}</p>
-              )}
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-ink-700 mb-1">
-                10-Digit Mobile Number *
-              </label>
-              <input
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
-                placeholder="9876543210"
-                {...register('mobile')}
-                className="w-full rounded-btn border border-maroon-700/20 bg-cream-50/60 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-maroon-700/25"
-              />
-              {errors.mobile && (
-                <p className="text-xs text-nonveg-600 mt-1">{errors.mobile.message}</p>
-              )}
-            </div>
-          </div>
-
-          <Button type="submit" variant="primary" size="lg" className="w-full sm:w-auto" isLoading={loading}>
-            <Search className="w-4 h-4" /> {order ? 'Track Another Order' : 'Track Order'}
-          </Button>
-        </form>
-
-        {errorMsg && (
-          <div className="rounded-card bg-nonveg-600/10 border border-nonveg-600/25 p-4 text-sm text-nonveg-600 font-medium">
-            {errorMsg}
+        {ordersQuery.isLoading && (
+          <div className="rounded-card bg-white border border-maroon-700/12 p-8 text-center">
+            <div className="w-8 h-8 border-4 border-maroon-700 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+            <p className="text-sm text-ink-600">Loading your orders...</p>
           </div>
         )}
 
-        {order && (
+        {ordersQuery.isError && (
+          <div className="rounded-card bg-nonveg-600/10 border border-nonveg-600/25 p-4 text-sm text-nonveg-600 font-medium">
+            {getErrorMessage(ordersQuery.error, 'Unable to load your orders right now.')}
+          </div>
+        )}
+
+        {/* Empty State */}
+        {!ordersQuery.isLoading && !ordersQuery.isError && orders.length === 0 && (
+          <div className="rounded-card bg-white border border-maroon-700/12 p-8 sm:p-12 text-center shadow-warm-sm space-y-4">
+            <div className="w-14 h-14 rounded-full bg-cream-100 text-maroon-700 flex items-center justify-center mx-auto">
+              <ShoppingBag className="w-7 h-7" />
+            </div>
+            <h2 className="font-heading text-xl font-bold text-maroon-800">No Orders Yet</h2>
+            <p className="text-sm text-ink-600 max-w-md mx-auto">
+              You haven&apos;t placed any orders yet. Explore our authentic homemade Andhra pickles and place your first order!
+            </p>
+            <Link to="/shop" className="inline-block">
+              <Button variant="primary" size="lg">
+                Shop Pickles
+              </Button>
+            </Link>
+          </div>
+        )}
+
+        {/* Order Cards List */}
+        {!ordersQuery.isLoading && !selectedOrder && orders.length > 0 && (
+          <div className="space-y-4">
+            {orders.map((ord) => {
+              const firstItem = ord.items[0];
+              const extraCount = ord.items.length - 1;
+              const isOrdCancelled = ord.status === 'Cancelled';
+
+              return (
+                <div
+                  key={ord.orderNumber}
+                  className="rounded-card bg-white border border-maroon-700/12 p-4 sm:p-5 shadow-warm-sm hover:shadow-warm transition-shadow"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-maroon-700/10">
+                    <div>
+                      <p className="text-xs font-bold text-maroon-800">{ord.orderNumber}</p>
+                      <p className="text-[11px] text-ink-500">
+                        Placed on{' '}
+                        {new Date(ord.createdAt).toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex items-center rounded-pill px-2.5 py-1 text-[11px] font-bold ${
+                        isOrdCancelled
+                          ? 'bg-nonveg-600/10 text-nonveg-600'
+                          : 'bg-veg-600/10 text-veg-700'
+                      }`}
+                    >
+                      {ord.status}
+                    </span>
+                  </div>
+
+                  <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      {firstItem?.imageUrl ? (
+                        <img
+                          src={firstItem.imageUrl}
+                          alt={firstItem.productName}
+                          className="w-16 h-16 rounded-btn object-cover border border-maroon-700/15 bg-cream-50 shrink-0"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-btn border border-maroon-700/15 bg-cream-100 flex items-center justify-center text-maroon-700 shrink-0">
+                          <Package className="w-6 h-6" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-ink-900 truncate">
+                          {firstItem?.productName || 'Order Items'}
+                          {extraCount > 0 ? ` + ${extraCount} more` : ''}
+                        </p>
+                        {firstItem && (
+                          <p className="text-xs text-ink-600 mt-0.5">
+                            {firstItem.packSizeLabel ? `${firstItem.packSizeLabel} • ` : ''}Qty:{' '}
+                            {firstItem.quantity}
+                            {firstItem.selectedCustomizations?.length
+                              ? ` • ${firstItem.selectedCustomizations
+                                  .map((c) => c.selectedValues.join(', '))
+                                  .join(', ')}`
+                              : ''}
+                          </p>
+                        )}
+                        <p className="text-xs text-ink-500 mt-1">
+                          {isOrdCancelled
+                            ? 'Order Cancelled'
+                            : ord.expectedDeliveryDate
+                              ? `Expected delivery: ${new Date(
+                                  ord.expectedDeliveryDate
+                                ).toLocaleDateString('en-IN', {
+                                  day: 'numeric',
+                                  month: 'short',
+                                })}`
+                              : 'Estimated delivery: 3–5 business days'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                      <p className="text-base font-bold text-ink-900">
+                        {formatINR(ord.grandTotal)}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => openOrderDetail(ord.orderNumber)}
+                      >
+                        Track Order
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Selected Order Detailed Timeline */}
+        {selectedOrder && (
           <div className="space-y-6 animate-fade-in">
             {/* Top Summary Banner */}
             <div className="rounded-card bg-white border border-maroon-700/12 p-5 sm:p-6 shadow-warm-sm">
@@ -309,10 +378,11 @@ export const OrderTrackingPage: React.FC = () => {
                     Order ID
                   </p>
                   <p className="font-heading text-xl sm:text-2xl font-bold text-maroon-800">
-                    {order.orderNumber}
+                    {selectedOrder.orderNumber}
                   </p>
                   <p className="text-xs text-ink-600 mt-0.5">
-                    Placed on {new Date(order.createdAt).toLocaleDateString('en-IN', {
+                    Placed on{' '}
+                    {new Date(selectedOrder.createdAt).toLocaleDateString('en-IN', {
                       day: 'numeric',
                       month: 'short',
                       year: 'numeric',
@@ -323,7 +393,9 @@ export const OrderTrackingPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="text-left sm:text-right">
                     <p className="text-xs text-ink-500">Order Total</p>
-                    <p className="text-lg font-bold text-ink-900">{formatINR(order.grandTotal)}</p>
+                    <p className="text-lg font-bold text-ink-900">
+                      {formatINR(selectedOrder.grandTotal)}
+                    </p>
                   </div>
                   {canCancelOrder && (
                     <Button
@@ -339,60 +411,63 @@ export const OrderTrackingPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Estimated Delivery Date */}
               {!isCancelled && (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-btn bg-veg-600/8 border border-veg-600/25 px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <Calendar className="w-5 h-5 text-veg-600 shrink-0" />
                     <div>
                       <p className="text-xs font-semibold text-veg-700 uppercase tracking-wide">
-                        {order.status === 'Delivered' ? 'Delivered' : 'Estimated Delivery'}
+                        {selectedOrder.status === 'Delivered' ? 'Delivered' : 'Estimated Delivery'}
                       </p>
                       <p className="text-sm font-bold text-ink-900">
-                        {order.expectedDeliveryDate
-                          ? new Date(order.expectedDeliveryDate).toLocaleDateString('en-IN', {
-                              weekday: 'short',
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })
+                        {selectedOrder.expectedDeliveryDate
+                          ? new Date(selectedOrder.expectedDeliveryDate).toLocaleDateString(
+                              'en-IN',
+                              {
+                                weekday: 'short',
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              }
+                            )
                           : 'Within 3–5 business days'}
                       </p>
                     </div>
                   </div>
                   <span className="inline-flex items-center gap-1.5 rounded-pill bg-veg-600 px-3 py-1 text-xs font-semibold text-white">
-                    {order.status}
+                    {selectedOrder.status}
                   </span>
                 </div>
               )}
 
-              {/* Cancelled Banner */}
               {isCancelled && (
                 <div className="mt-4 rounded-btn bg-nonveg-600/10 border border-nonveg-600/25 p-4 space-y-1">
                   <div className="flex items-center gap-2 text-nonveg-600 font-bold text-sm">
                     <XCircle className="w-5 h-5" />
                     Order Cancelled
                   </div>
-                  {order.cancellationReason && (
+                  {selectedOrder.cancellationReason && (
                     <p className="text-xs text-ink-800">
-                      <span className="font-semibold">Reason:</span> {order.cancellationReason}
+                      <span className="font-semibold">Reason:</span>{' '}
+                      {selectedOrder.cancellationReason}
                     </p>
                   )}
-                  {order.cancellationComment && (
+                  {selectedOrder.cancellationComment && (
                     <p className="text-xs text-ink-600">
-                      <span className="font-semibold">Comments:</span> {order.cancellationComment}
+                      <span className="font-semibold">Comments:</span>{' '}
+                      {selectedOrder.cancellationComment}
                     </p>
                   )}
-                  {order.cancelledAt && (
+                  {selectedOrder.cancelledAt && (
                     <p className="text-[11px] text-ink-500">
-                      Cancelled on {new Date(order.cancelledAt).toLocaleString('en-IN')}
+                      Cancelled on {new Date(selectedOrder.cancelledAt).toLocaleString('en-IN')}
                     </p>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Flipkart-inspired Vertical 6-Stage Timeline */}
+            {/* Vertical 6-Stage Timeline */}
             {!isCancelled && (
               <div className="rounded-card bg-white border border-maroon-700/12 p-5 sm:p-6 shadow-warm-sm">
                 <h2 className="font-heading text-lg font-bold text-maroon-800 mb-5">
@@ -402,14 +477,15 @@ export const OrderTrackingPage: React.FC = () => {
                 <div className="relative space-y-0">
                   {TRACKING_STAGES.map((stage, idx) => {
                     const Icon = stage.icon;
-                    const isCompleted = idx < currentStageIndex || order.status === 'Delivered';
-                    const isCurrent = idx === currentStageIndex && order.status !== 'Delivered';
+                    const isCompleted =
+                      idx < currentStageIndex || selectedOrder.status === 'Delivered';
+                    const isCurrent =
+                      idx === currentStageIndex && selectedOrder.status !== 'Delivered';
                     const isLast = idx === TRACKING_STAGES.length - 1;
                     const ts = getStageTimestamp(stage.matchStatuses);
 
                     return (
                       <div key={stage.key} className="relative flex gap-4 pb-7 last:pb-0">
-                        {/* Vertical Connecting Line */}
                         {!isLast && (
                           <div
                             className={`absolute left-5 top-10 bottom-0 w-0.5 transition-colors duration-300 ${
@@ -418,7 +494,6 @@ export const OrderTrackingPage: React.FC = () => {
                           />
                         )}
 
-                        {/* Stage Icon */}
                         <div
                           className={`relative z-10 flex items-center justify-center rounded-full shrink-0 transition-all duration-300 ${
                             isCurrent
@@ -435,7 +510,6 @@ export const OrderTrackingPage: React.FC = () => {
                           )}
                         </div>
 
-                        {/* Stage Content */}
                         <div
                           className={`flex-1 rounded-btn px-3.5 py-2.5 transition-colors ${
                             isCurrent
@@ -490,11 +564,15 @@ export const OrderTrackingPage: React.FC = () => {
                 <h3 className="font-heading text-sm font-bold text-maroon-800 flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-maroon-700" /> Delivery Address
                 </h3>
-                <p className="text-sm font-semibold text-ink-900">{order.customer.fullName}</p>
+                <p className="text-sm font-semibold text-ink-900">
+                  {selectedOrder.customer.fullName}
+                </p>
                 <p className="text-xs text-ink-600 leading-relaxed">
-                  {order.customer.addressLine ? `${order.customer.addressLine}, ` : ''}
-                  {order.customer.villageOrCity}, {order.customer.district}, {order.customer.state} –{' '}
-                  {order.customer.pinCode}
+                  {selectedOrder.customer.addressLine
+                    ? `${selectedOrder.customer.addressLine}, `
+                    : ''}
+                  {selectedOrder.customer.villageOrCity}, {selectedOrder.customer.district},{' '}
+                  {selectedOrder.customer.state} – {selectedOrder.customer.pinCode}
                 </p>
               </div>
 
@@ -505,14 +583,19 @@ export const OrderTrackingPage: React.FC = () => {
                 <div className="text-xs text-ink-700 space-y-1">
                   <p>
                     <span className="font-semibold">Payment Method:</span>{' '}
-                    {order.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : order.paymentMethod}
+                    {selectedOrder.paymentMethod === 'COD'
+                      ? 'Cash on Delivery (COD)'
+                      : selectedOrder.paymentMethod}
                   </p>
                   <p>
-                    <span className="font-semibold">Payment Status:</span> {order.paymentStatus}
+                    <span className="font-semibold">Payment Status:</span>{' '}
+                    {selectedOrder.paymentStatus}
                   </p>
                   <p>
                     <span className="font-semibold">Total Amount:</span>{' '}
-                    <span className="font-bold text-maroon-800">{formatINR(order.grandTotal)}</span>
+                    <span className="font-bold text-maroon-800">
+                      {formatINR(selectedOrder.grandTotal)}
+                    </span>
                   </p>
                 </div>
               </div>
@@ -521,10 +604,10 @@ export const OrderTrackingPage: React.FC = () => {
             {/* Ordered Products */}
             <div className="rounded-card bg-white border border-maroon-700/12 p-5 sm:p-6 shadow-warm-sm space-y-4">
               <h3 className="font-heading text-base font-bold text-maroon-800">
-                Items in This Order ({order.items.length})
+                Items in This Order ({selectedOrder.items.length})
               </h3>
               <div className="divide-y divide-maroon-700/10">
-                {order.items.map((item, idx) => (
+                {selectedOrder.items.map((item, idx) => (
                   <div key={idx} className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-3.5">
                     {item.imageUrl ? (
                       <img
@@ -574,7 +657,7 @@ export const OrderTrackingPage: React.FC = () => {
                 className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-cream-50 transition-colors"
               >
                 <span className="font-heading text-sm font-bold text-maroon-800">
-                  Order Status History ({order.statusHistory.length})
+                  Order Status History ({selectedOrder.statusHistory.length})
                 </span>
                 {historyOpen ? (
                   <ChevronUp className="w-4 h-4 text-maroon-700" />
@@ -585,7 +668,7 @@ export const OrderTrackingPage: React.FC = () => {
               {historyOpen && (
                 <div className="px-5 pb-5 border-t border-maroon-700/10 pt-4">
                   <ul className="space-y-3 text-xs">
-                    {[...order.statusHistory].reverse().map((h, i) => (
+                    {[...selectedOrder.statusHistory].reverse().map((h, i) => (
                       <li key={i} className="border-l-2 border-veg-600 pl-3">
                         <p className="font-bold text-ink-900">{h.status}</p>
                         {h.note && <p className="text-ink-600 mt-0.5">{h.note}</p>}
@@ -599,12 +682,12 @@ export const OrderTrackingPage: React.FC = () => {
               )}
             </div>
 
-            {storeWhatsapp && (
+            {settings.whatsappNumber && (
               <div className="flex justify-end">
                 <a
                   href={buildGenericWhatsAppUrl(
-                    storeWhatsapp,
-                    `Hello! I need an update on my order ${order.orderNumber}.`
+                    settings.whatsappNumber,
+                    `Hello! I need an update on my order ${selectedOrder.orderNumber}.`
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
