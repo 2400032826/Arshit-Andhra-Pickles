@@ -349,7 +349,9 @@ export const OrderTrackingPage: React.FC = () => {
 
                     <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
                       <p className="text-base font-bold text-ink-900">
-                        {formatINR(ord.grandTotal)}
+                        {ord.hasUnconfirmedItems
+                          ? 'Price to be confirmed by store'
+                          : formatINR(ord.grandTotal)}
                       </p>
                       <Button
                         type="button"
@@ -394,7 +396,9 @@ export const OrderTrackingPage: React.FC = () => {
                   <div className="text-left sm:text-right">
                     <p className="text-xs text-ink-500">Order Total</p>
                     <p className="text-lg font-bold text-ink-900">
-                      {formatINR(selectedOrder.grandTotal)}
+                      {selectedOrder.hasUnconfirmedItems
+                        ? 'Price to be confirmed by store'
+                        : formatINR(selectedOrder.grandTotal)}
                     </p>
                   </div>
                   {canCancelOrder && (
@@ -594,7 +598,9 @@ export const OrderTrackingPage: React.FC = () => {
                   <p>
                     <span className="font-semibold">Total Amount:</span>{' '}
                     <span className="font-bold text-maroon-800">
-                      {formatINR(selectedOrder.grandTotal)}
+                      {selectedOrder.hasUnconfirmedItems
+                        ? 'Price to be confirmed by store'
+                        : formatINR(selectedOrder.grandTotal)}
                     </span>
                   </p>
                 </div>
@@ -630,7 +636,9 @@ export const OrderTrackingPage: React.FC = () => {
                           </p>
                         </div>
                         <p className="text-sm font-bold text-ink-900 shrink-0">
-                          {formatINR(item.lineTotal)}
+                          {item.priceRequiresConfirmation
+                            ? 'Price Pending'
+                            : formatINR(item.lineTotal)}
                         </p>
                       </div>
                       <p className="text-xs text-ink-600 mt-0.5">
