@@ -1097,4 +1097,75 @@ describe('Sri Arshith Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo 
       'x-idempotency-key'
     );
   });
+
+  it('synchronizes customer profile and orders across devices for the same verified email and isolates other accounts', async () => {
+    const app = createApp();
+    const email = 'ram.crossdevice@gmail.com';
+    const capturedOtps: string[] = [];
+    const spy = vi.spyOn(emailService, 'sendOtpEmail').mockImplementation(async ({ otp }) => {
+      capturedOtps.push(otp);
+    });
+
+    try {
+      // Device A login
+      await request(app)
+        .post('/api/auth/request-otp')
+        .send({ name: 'Ram', mobile: '9876501122', email });
+      const verifyA = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({ name: 'Ram', mobile: '9876501122', email, otp: capturedOtps[0] });
+      expect(verifyA.status).toBe(200);
+      const tokenA = verifyA.body.token;
+      const customerIdA = verifyA.body.customer.id;
+
+      // Device B login with same email (uppercase/whitespace normalized)
+      const { OtpToken } = await import('../models/OtpToken');
+      await OtpToken.deleteMany({ email });
+      await request(app)
+        .post('/api/auth/request-otp')
+        .send({ name: 'Ram', mobile: '9876501122', email: '  RAM.CrossDevice@gmail.com ' });
+      const verifyB = await request(app)
+        .post('/api/auth/verify-otp')
+        .set('X-Forwarded-For', '10.0.0.2')
+        .send({
+          name: 'Ram',
+          mobile: '9876501122',
+          email: '  RAM.CrossDevice@gmail.com ',
+          otp: capturedOtps[1],
+        });
+      expect(verifyB.status).toBe(200);
+      expect(verifyB.body.customer.id).toBe(customerIdA);
+      const tokenB = verifyB.body.token;
+
+      // Device A and Device B both see the same orders list
+      const ordersA = await request(app)
+        .get('/api/orders/my')
+        .set('Authorization', `Bearer ${tokenA}`);
+      const ordersB = await request(app)
+        .get('/api/orders/my')
+        .set('Authorization', `Bearer ${tokenB}`);
+      expect(ordersA.status).toBe(200);
+      expect(ordersB.status).toBe(200);
+      expect(ordersB.body.orders.length).toBe(ordersA.body.orders.length);
+
+      // Different customer email cannot see Ram's account
+      await request(app)
+        .post('/api/auth/request-otp')
+        .set('X-Forwarded-For', '10.0.0.3')
+        .send({ name: 'Other', mobile: '9876509988', email: 'other.user@gmail.com' });
+      const verifyOther = await request(app)
+        .post('/api/auth/verify-otp')
+        .set('X-Forwarded-For', '10.0.0.3')
+        .send({
+          name: 'Other',
+          mobile: '9876509988',
+          email: 'other.user@gmail.com',
+          otp: capturedOtps[2],
+        });
+      expect(verifyOther.status).toBe(200);
+      expect(verifyOther.body.customer.id).not.toBe(customerIdA);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
