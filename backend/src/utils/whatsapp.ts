@@ -46,7 +46,7 @@ export const buildOrderWhatsAppMessage = (order: IOrder): string => {
     ? '\nNote: Custom pickle request items require price confirmation.'
     : '';
 
-  return `NEW ORDER - ARSHIT ANDHRA PICKLES
+  return `NEW ORDER - SRI ARSHITH ANDHRA PICKLES
 
 Order Number: ${order.orderNumber}
 
