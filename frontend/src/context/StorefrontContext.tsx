@@ -63,7 +63,14 @@ export const StorefrontProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     queryKey: ['storefront-settings'],
     queryFn: async () => {
       const { data } = await api.get<StoreSettingsPublic>('/storefront/settings');
-      return data;
+      const normalizedStoreName =
+        !data.storeName || /^arshit\s+andhra\s+pickles$/i.test(data.storeName.trim())
+          ? 'Sri Arshith Andhra Pickles'
+          : data.storeName;
+      return {
+        ...data,
+        storeName: normalizedStoreName,
+      };
     },
     staleTime: 60 * 1000,
   });

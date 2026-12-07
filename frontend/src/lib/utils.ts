@@ -20,9 +20,10 @@ export const getDisplayLogoUrl = (logoUrl?: string): string => {
   if (
     !logoUrl ||
     logoUrl === '/images/brand-logo.png' ||
-    logoUrl === '/images/brand-logo-sm.png'
+    logoUrl === '/images/brand-logo-sm.png' ||
+    logoUrl === '/images/brand-logo.jpg'
   ) {
-    return '/images/brand-logo.jpg';
+    return '/images/brand-logo.jpg?v=2';
   }
   return logoUrl;
 };

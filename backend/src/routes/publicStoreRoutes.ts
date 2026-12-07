@@ -22,11 +22,21 @@ const setPublicCache = (res: Response, seconds = 60, swr = 300) => {
 router.get('/storefront/settings', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const s = await getOrCreateDefaultSettings();
+    const storeName =
+      !s.storeName || /^arshit\s+andhra\s+pickles$/i.test(s.storeName.trim())
+        ? 'Sri Arshith Andhra Pickles'
+        : s.storeName;
+    const logoUrl =
+      !s.logoUrl ||
+      s.logoUrl === '/images/brand-logo.png' ||
+      s.logoUrl === '/images/brand-logo-sm.png'
+        ? '/images/brand-logo.jpg'
+        : s.logoUrl;
     setPublicCache(res, 30, 120);
     res.json({
-      storeName: s.storeName,
+      storeName,
       tagline: s.tagline,
-      logoUrl: s.logoUrl,
+      logoUrl,
       whatsappNumber: s.whatsappNumber,
       contactPhone: s.contactPhone,
       email: s.email,
