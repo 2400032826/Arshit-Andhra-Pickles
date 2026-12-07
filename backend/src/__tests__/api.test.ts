@@ -1080,4 +1080,21 @@ describe('Sri Arshith Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo 
     expect(delRes.status).toBe(200);
     expect(delRes.body.foodLicence).toBeNull();
   });
+
+  it('allows X-Idempotency-Key in OPTIONS /api/orders CORS preflight response', async () => {
+    const app = createApp();
+    const preflight = await request(app)
+      .options('/api/orders')
+      .set('Origin', 'https://arshit-andhra-pickles.vercel.app')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type,x-idempotency-key');
+
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe(
+      'https://arshit-andhra-pickles.vercel.app'
+    );
+    expect(String(preflight.headers['access-control-allow-headers']).toLowerCase()).toContain(
+      'x-idempotency-key'
+    );
+  });
 });
