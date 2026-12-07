@@ -112,35 +112,21 @@ export const AdminProductFormPage: React.FC = () => {
 
     setUploading(true);
     try {
-      const sigRes = await api.post<{
-        signature: string;
-        timestamp: number;
-        folder: string;
-        cloudName: string;
-        apiKey: string;
-      }>('/admin/uploads/signature', { folder: 'products' });
-
-      const { signature, timestamp, folder, cloudName, apiKey } = sigRes.data;
-
       for (const file of Array.from(files)) {
         const formData = new FormData();
-        formData.append('file', file);
-        formData.append('api_key', apiKey);
-        formData.append('timestamp', String(timestamp));
-        formData.append('signature', signature);
-        formData.append('folder', folder);
+        formData.append('image', file);
 
-        const uploadResp = await fetch(
-          `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-          { method: 'POST', body: formData }
+        const { data } = await api.post<{ url: string; publicId: string }>(
+          '/admin/uploads/image',
+          formData,
+          { headers: { 'Content-Type': 'multipart/form-data' } }
         );
-        if (!uploadResp.ok) {
-          throw new Error('Cloudinary upload rejected.');
+        if (!data?.url) {
+          throw new Error('Invalid upload response from server.');
         }
-        const json = await uploadResp.json();
         setImages((prev) => [
           ...prev,
-          { url: json.secure_url, publicId: json.public_id, alt: name || file.name },
+          { url: data.url, publicId: data.publicId || '', alt: name || file.name },
         ]);
       }
       showToast('Image(s) uploaded to Cloudinary', 'success');
