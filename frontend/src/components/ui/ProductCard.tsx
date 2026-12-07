@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShoppingBag, Eye, Image as ImageIcon } from 'lucide-react';
 import { api } from '../../lib/api';
-import { Product } from '../../types';
+import { CustomizationOption, Product } from '../../types';
 import { calcDiscountPercent, formatINR } from '../../lib/utils';
 import { FoodTypeBadge } from './VegBadge';
 import { Button } from './Button';
@@ -16,6 +16,7 @@ interface ProductCardProps {
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const activePacks = (product.packSizes || []).filter((p) => p.active !== false);
   const [selectedPackIdx, setSelectedPackIdx] = useState(0);
@@ -41,8 +42,24 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
     });
   };
 
+  const { data: customizations = [] } = useQuery({
+    queryKey: ['customizations'],
+    queryFn: async () => {
+      const { data } = await api.get<{ options: CustomizationOption[] }>('/customizations');
+      return data.options || [];
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
   const handleQuickAdd = () => {
     if (!currentPack || outOfStock) return;
+    const requiredOptions = customizations.filter((opt) => opt.enabled && opt.required);
+    if (requiredOptions.length > 0) {
+      const labels = requiredOptions.map((o) => o.label).join(', ');
+      showToast(`Please select ${labels} for ${product.name}`, 'info');
+      navigate(`/product/${product.slug}`);
+      return;
+    }
     addItem({
       isCustomRequest: false,
       productId: product._id,
