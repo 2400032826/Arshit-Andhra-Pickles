@@ -200,12 +200,23 @@ export const AdminBannersPage: React.FC = () => {
                 </label>
                 <button
                   type="button"
-                  onClick={() =>
-                    setSettings({
+                  onClick={async () => {
+                    const updated = {
                       ...settings,
                       banners: settings.banners.filter((_, i) => i !== idx),
-                    })
-                  }
+                    };
+                    setSettings(updated);
+                    setSaving(true);
+                    try {
+                      await api.put('/admin/settings', updated);
+                      await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+                      showToast('Banner deleted', 'success');
+                    } catch (err) {
+                      showToast(getErrorMessage(err), 'error');
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
                   className="text-nonveg-600 p-1.5"
                 >
                   <Trash2 className="w-4 h-4" />

@@ -32,7 +32,7 @@ router.get('/storefront/settings', async (_req: Request, res: Response, next: Ne
       s.logoUrl === '/images/brand-logo-sm.png'
         ? '/images/brand-logo.jpg'
         : s.logoUrl;
-    setPublicCache(res, 30, 120);
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.json({
       storeName,
       tagline: s.tagline,
@@ -124,7 +124,7 @@ router.get('/products/suggest', async (req: Request, res: Response, next: NextFu
       res.json({ suggestions: [] });
       return;
     }
-    setPublicCache(res, 30, 120);
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const matches = await Product.find({
       active: true,
@@ -290,7 +290,7 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
 // GET /api/products/:slug
 router.get('/products/:slug', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    setPublicCache(res, 30, 120);
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     const product = await Product.findOne({ slug: req.params.slug, active: true })
       .populate('category', 'name slug')
       .lean();
