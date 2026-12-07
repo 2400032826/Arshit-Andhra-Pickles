@@ -87,7 +87,7 @@ export const ProductDetailPage: React.FC = () => {
       name: product.name,
       description: product.shortDescription,
       image: product.images?.[0]?.url || '',
-      brand: { '@type': 'Brand', name: 'Arshit Andhra Pickles' },
+      brand: { '@type': 'Brand', name: 'Sri Arshith Andhra Pickles' },
       offers: {
         '@type': 'Offer',
         priceCurrency: 'INR',

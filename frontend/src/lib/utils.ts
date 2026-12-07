@@ -9,7 +9,7 @@ export const calcDiscountPercent = (originalPrice: number, offerPrice: number): 
 
 export const buildGenericWhatsAppUrl = (
   phone = '8884479045',
-  text = 'Hello Arshit Andhra Pickles! I would like to enquire about your homemade Andhra pickles.'
+  text = 'Hello Sri Arshith Andhra Pickles! I would like to enquire about your homemade Andhra pickles.'
 ): string => {
   const digits = phone.replace(/\D/g, '');
   const formatted = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;

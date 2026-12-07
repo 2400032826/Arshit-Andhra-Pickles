@@ -43,7 +43,7 @@ export const AboutPage: React.FC = () => {
         <div className="space-y-5">
           <p className="text-base text-ink-900 leading-relaxed whitespace-pre-line">
             {settings.aboutStory.body ||
-              'Arshit Andhra Pickles brings authentic homemade-style Andhra pickles crafted with traditional recipes directly to your table.'}
+              'Sri Arshith Andhra Pickles brings authentic homemade-style Andhra pickles crafted with traditional recipes directly to your table.'}
           </p>
 
           {settings.aboutStory.highlights?.length > 0 && (

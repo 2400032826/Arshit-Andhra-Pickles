@@ -187,6 +187,14 @@ export const AdminProductFormPage: React.FC = () => {
       setValidationError('Please select a category.');
       return;
     }
+    if (shortDescription.trim().length < 5) {
+      setValidationError('Short description must be at least 5 characters.');
+      return;
+    }
+    if (description.trim().length < 10) {
+      setValidationError('Full description must be at least 10 characters.');
+      return;
+    }
     if (packSizes.length === 0) {
       setValidationError('Add at least one pack size.');
       return;
@@ -202,6 +210,17 @@ export const AdminProductFormPage: React.FC = () => {
       }
     }
 
+    // Include pasted manualImageUrl automatically if user forgot to click "Add URL"
+    const finalImages = [...images];
+    const pendingUrl = manualImageUrl.trim();
+    if (pendingUrl) {
+      if (!/^https?:\/\/.+|^\/.+/i.test(pendingUrl)) {
+        setValidationError('Image URL must start with https://, http://, or /.');
+        return;
+      }
+      finalImages.push({ url: pendingUrl, alt: name.trim() });
+    }
+
     const payload = {
       name: name.trim(),
       slug: slug.trim() || undefined,
@@ -215,7 +234,7 @@ export const AdminProductFormPage: React.FC = () => {
         .filter(Boolean),
       spiceLevel,
       storageTips: storageTips.trim(),
-      images,
+      images: finalImages,
       packSizes: packSizes.map((pk) => ({
         label: pk.label.trim(),
         weightGrams: pk.weightGrams ? Number(pk.weightGrams) : undefined,
@@ -549,8 +568,13 @@ export const AdminProductFormPage: React.FC = () => {
             variant="secondary"
             size="sm"
             onClick={() => {
-              if (!manualImageUrl.trim()) return;
-              setImages((prev) => [...prev, { url: manualImageUrl.trim(), alt: name }]);
+              const trimmed = manualImageUrl.trim();
+              if (!trimmed) return;
+              if (!/^https?:\/\/.+|^\/.+/i.test(trimmed)) {
+                showToast('Please enter a valid image URL starting with https:// or http://', 'error');
+                return;
+              }
+              setImages((prev) => [...prev, { url: trimmed, alt: name || 'Product image' }]);
               setManualImageUrl('');
             }}
           >
@@ -568,7 +592,11 @@ export const AdminProductFormPage: React.FC = () => {
                 <img
                   src={img.url}
                   alt={img.alt || 'Product preview'}
-                  className="aspect-[4/3] w-full object-cover rounded"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = '/images/brand-logo.png';
+                  }}
+                  className="aspect-[4/3] w-full object-cover rounded bg-cream-100"
                 />
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex gap-1">

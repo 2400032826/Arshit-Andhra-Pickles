@@ -98,7 +98,7 @@ export const CompactHomeContactBlock: React.FC = () => {
           <a
             href={buildGenericWhatsAppUrl(
               settings.whatsappNumber,
-              'Hello Arshit Andhra Pickles! I would like to ask about your homemade pickles.'
+              'Hello Sri Arshith Andhra Pickles! I would like to ask about your homemade pickles.'
             )}
             target="_blank"
             rel="noopener noreferrer"
@@ -118,7 +118,7 @@ export const CompactHomeContactBlock: React.FC = () => {
           {settings.email && (
             <a
               href={`mailto:${settings.email}?subject=${encodeURIComponent(
-                'Enquiry — Arshit Andhra Pickles'
+                'Enquiry — Sri Arshith Andhra Pickles'
               )}`}
               className="w-full sm:w-64 rounded-card bg-cream-50 border border-maroon-700/12 p-5 shadow-warm-sm hover:shadow-warm hover:-translate-y-0.5 transition-all flex items-center gap-4 min-h-[76px]"
             >
@@ -259,7 +259,7 @@ export const FullContactExperience: React.FC = () => {
           <a
             href={buildGenericWhatsAppUrl(
               settings.whatsappNumber,
-              'Hello Arshit Andhra Pickles! I would like to enquire about your homemade pickles.'
+              'Hello Sri Arshith Andhra Pickles! I would like to enquire about your homemade pickles.'
             )}
             target="_blank"
             rel="noopener noreferrer"
@@ -277,7 +277,7 @@ export const FullContactExperience: React.FC = () => {
           {settings.email && (
             <a
               href={`mailto:${settings.email}?subject=${encodeURIComponent(
-                'Enquiry — Arshit Andhra Pickles'
+                'Enquiry — Sri Arshith Andhra Pickles'
               )}`}
               className="w-full sm:w-64 rounded-card bg-cream-100/70 border border-gold-500/25 p-5 hover:shadow-warm transition-all space-y-2 min-h-[116px]"
             >
@@ -438,7 +438,7 @@ export const FullContactExperience: React.FC = () => {
         <div className="lg:col-span-6 space-y-4">
           <div className="rounded-card overflow-hidden border border-gold-500/35 shadow-warm bg-cream-100 aspect-[4/3]">
             <iframe
-              title="Arshit Andhra Pickles Location Map"
+              title="Sri Arshith Andhra Pickles Location Map"
               src={embedUrl}
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"

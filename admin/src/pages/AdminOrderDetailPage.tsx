@@ -190,12 +190,12 @@ Total: ${formatINR(order.grandTotal)} (${order.paymentMethod})`;
             <div className="flex items-center gap-3">
               <img
                 src="/images/brand-logo.png"
-                alt="Arshit Andhra Pickles"
+                alt="Sri Arshith Andhra Pickles"
                 className="h-14 w-auto object-contain rounded"
               />
               <div>
                 <h2 className="font-heading text-xl font-bold text-maroon-700">
-                  Arshit Andhra Pickles
+                  Sri Arshith Andhra Pickles
                 </h2>
                 <p className="text-xs text-ink-600 italic">Traditional Taste... Forever</p>
               </div>

@@ -25,9 +25,24 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = ({
   className = '',
 }) => {
   const [loaded, setLoaded] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const blurUrl = getBlurPlaceholderUrl(src);
   const optimizedSrc = optimizeImageUrl(src, priority ? 1280 : 640);
   const srcSet = buildCloudinarySrcSet(src);
+
+  if (hasError || !src) {
+    return (
+      <div className="relative w-full h-full overflow-hidden bg-cream-100 flex items-center justify-center p-4">
+        <img
+          src="/images/brand-logo-sm.png"
+          alt={alt}
+          width={width}
+          height={height}
+          className="h-16 w-auto object-contain opacity-65"
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -53,6 +68,7 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = ({
         decoding={priority ? 'sync' : 'async'}
         {...(priority ? { fetchPriority: 'high' as const } : {})}
         onLoad={() => setLoaded(true)}
+        onError={() => setHasError(true)}
         className={`transition-opacity duration-300 ${
           loaded ? 'opacity-100' : 'opacity-90'
         } ${className}`}

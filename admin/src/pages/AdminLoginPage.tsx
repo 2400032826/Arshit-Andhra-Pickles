@@ -67,7 +67,7 @@ export const AdminLoginPage: React.FC = () => {
         <div className="text-center space-y-3">
           <img
             src="/images/brand-logo.png"
-            alt="Arshit Andhra Pickles Logo"
+            alt="Sri Arshith Andhra Pickles Logo"
             className="h-20 w-auto mx-auto object-contain rounded-md"
           />
           <h1 className="font-heading text-2xl font-bold text-maroon-700">
@@ -87,7 +87,7 @@ export const AdminLoginPage: React.FC = () => {
               type="email"
               autoComplete="email"
               {...register('email')}
-              placeholder="admin@arshitpickles.com"
+              placeholder="admin@sriarshithpickles.com"
               className="w-full rounded-btn border border-maroon-700/20 bg-cream-50 px-3.5 py-2.5 text-sm focus:border-maroon-700 focus:outline-none"
             />
             {errors.email && (

@@ -12,7 +12,7 @@ export const PrivacyPolicyPage: React.FC = () => {
       </h1>
       <div className="rounded-card bg-cream-100/60 border border-maroon-700/10 p-6 sm:p-8 text-sm sm:text-base text-ink-900 leading-relaxed whitespace-pre-line">
         {settings.privacyPolicy ||
-          'We collect only the customer name, mobile number, and delivery address needed to prepare and deliver your Arshit Andhra Pickles orders.'}
+          'We collect only the customer name, mobile number, and delivery address needed to prepare and deliver your Sri Arshith Andhra Pickles orders.'}
       </div>
     </div>
   );

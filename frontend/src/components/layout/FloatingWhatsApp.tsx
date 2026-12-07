@@ -7,7 +7,7 @@ export const FloatingWhatsApp: React.FC = () => {
   const { settings } = useStorefront();
   const url = buildGenericWhatsAppUrl(
     settings.whatsappNumber,
-    'Hello Arshit Andhra Pickles! I would like to enquire about ordering homemade Andhra pickles.'
+    'Hello Sri Arshith Andhra Pickles! I would like to enquire about ordering homemade Andhra pickles.'
   );
 
   return (

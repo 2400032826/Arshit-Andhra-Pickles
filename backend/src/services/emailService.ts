@@ -251,13 +251,13 @@ const buildSmtpOtpEmailContent = (otp: string) => {
   const hasLogoFile = fs.existsSync(logoPath);
 
   const logoBlock = hasLogoFile
-    ? `<img src="cid:aap-brand-logo" alt="Arshit Andhra Pickles" style="height:72px;width:auto;border-radius:8px;display:block;margin:0 auto 12px;" />`
+    ? `<img src="cid:aap-brand-logo" alt="Sri Arshith Andhra Pickles" style="height:72px;width:auto;border-radius:8px;display:block;margin:0 auto 12px;" />`
     : '';
 
-  const subject = 'Your Arshit Andhra Pickles verification code';
+  const subject = 'Your Sri Arshith Andhra Pickles verification code';
 
   const textBody = [
-    'Namaste from Arshit Andhra Pickles,',
+    'Namaste from Sri Arshith Andhra Pickles,',
     '',
     `Your 6-digit verification code is: ${otp}`,
     '',
@@ -266,7 +266,7 @@ const buildSmtpOtpEmailContent = (otp: string) => {
     'If you did not request this, ignore this email.',
     '',
     '---',
-    'Arshit Andhra Pickles — Traditional Taste... Forever',
+    'Sri Arshith Andhra Pickles — Traditional Taste... Forever',
     'WhatsApp & Support: +91 8884479045',
   ].join('\n');
 
@@ -280,7 +280,7 @@ const buildSmtpOtpEmailContent = (otp: string) => {
             <tr>
               <td style="background-color:#4A0E17;padding:24px 24px 20px;text-align:center;border-bottom:3px solid #C9A24B;">
                 ${logoBlock}
-                <h1 style="margin:0;font-family:Georgia,serif;font-size:22px;color:#FFFBF2;letter-spacing:0.3px;">Arshit Andhra Pickles</h1>
+                <h1 style="margin:0;font-family:Georgia,serif;font-size:22px;color:#FFFBF2;letter-spacing:0.3px;">Sri Arshith Andhra Pickles</h1>
                 <p style="margin:4px 0 0;font-size:12px;color:#E6CF8F;font-style:italic;">Traditional Taste... Forever</p>
               </td>
             </tr>
@@ -288,7 +288,7 @@ const buildSmtpOtpEmailContent = (otp: string) => {
               <td style="padding:28px 28px 24px;">
                 <p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#2A1A17;">Namaste,</p>
                 <p style="margin:0 0 20px;font-size:15px;line-height:1.5;color:#2A1A17;">
-                  Use the verification code below to sign in to your Arshit Andhra Pickles account:
+                  Use the verification code below to sign in to your Sri Arshith Andhra Pickles account:
                 </p>
                 <div style="background-color:#F7EEDC;border:1px solid #C9A24B;border-radius:12px;padding:18px;text-align:center;margin:0 0 20px;">
                   <span style="font-family:'Courier New',monospace;font-size:34px;font-weight:700;letter-spacing:8px;color:#6B1220;">${otp}</span>
@@ -300,7 +300,7 @@ const buildSmtpOtpEmailContent = (otp: string) => {
             </tr>
             <tr>
               <td style="background-color:#F7EEDC;padding:16px 24px;text-align:center;border-top:1px solid #E6CF8F;font-size:12px;color:#6B5A55;">
-                <p style="margin:0 0 4px;font-weight:600;color:#4A0E17;">Arshit Andhra Pickles</p>
+                <p style="margin:0 0 4px;font-weight:600;color:#4A0E17;">Sri Arshith Andhra Pickles</p>
                 <p style="margin:0;">Order Support &amp; WhatsApp: +91 8884479045</p>
               </td>
             </tr>
@@ -407,7 +407,7 @@ export const emailService = {
     try {
       const transporter = getSmtpTransporter();
       const text = [
-        'New Contact Enquiry — Arshit Andhra Pickles',
+        'New Contact Enquiry — Sri Arshith Andhra Pickles',
         '',
         `Name: ${params.name}`,
         `Mobile: ${params.mobile}`,
@@ -421,7 +421,7 @@ export const emailService = {
         from: `"${env.smtp.fromName}" <${env.smtp.user}>`,
         to: params.toEmail,
         replyTo: params.email,
-        subject: `New Enquiry from ${params.name} — Arshit Andhra Pickles`,
+        subject: `New Enquiry from ${params.name} — Sri Arshith Andhra Pickles`,
         text,
       });
     } catch (err) {

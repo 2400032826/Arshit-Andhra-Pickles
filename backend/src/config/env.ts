@@ -113,7 +113,7 @@ export const env = {
     secure: process.env.SMTP_SECURE !== 'false',
     user: process.env.SMTP_USER || 'chundurilaxminarayana0@gmail.com',
     pass: process.env.SMTP_PASS || '',
-    fromName: process.env.MAIL_FROM_NAME || 'Arshit Andhra Pickles',
+    fromName: process.env.MAIL_FROM_NAME || 'Sri Arshith Andhra Pickles',
   },
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',

@@ -134,7 +134,7 @@ const TestimonialSchema = new Schema<ITestimonial>(
 const StoreSettingsSchema = new Schema<IStoreSettings>(
   {
     singletonKey: { type: String, unique: true, default: 'default' },
-    storeName: { type: String, default: 'Arshit Andhra Pickles', trim: true },
+    storeName: { type: String, default: 'Sri Arshith Andhra Pickles', trim: true },
     tagline: { type: String, default: 'Traditional Taste... Forever', trim: true },
     logoUrl: { type: String, default: '/images/brand-logo.png', trim: true },
     whatsappNumber: { type: String, default: '8884479045', trim: true },
@@ -164,7 +164,7 @@ const StoreSettingsSchema = new Schema<IStoreSettings>(
       codEnabled: { type: Boolean, default: true },
       upiEnabled: { type: Boolean, default: false },
       upiId: { type: String, default: '', trim: true },
-      upiDisplayName: { type: String, default: 'Arshit Andhra Pickles', trim: true },
+      upiDisplayName: { type: String, default: 'Sri Arshith Andhra Pickles', trim: true },
       upiInstructions: {
         type: String,
         default: '',

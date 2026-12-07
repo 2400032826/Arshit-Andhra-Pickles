@@ -145,7 +145,7 @@ router.get('/products/suggest', async (req: Request, res: Response, next: NextFu
 // GET /api/products
 router.get('/products', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    setPublicCache(res, 30, 120);
+    res.setHeader('Cache-Control', 'no-store');
     const {
       category,
       foodType,

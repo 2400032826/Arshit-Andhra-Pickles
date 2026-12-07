@@ -61,7 +61,7 @@ const settingsSchema = z.object({
     codEnabled: z.boolean(),
     upiEnabled: z.boolean(),
     upiId: z.string().trim().max(120).optional().default(''),
-    upiDisplayName: z.string().trim().max(120).optional().default('Arshit Andhra Pickles'),
+    upiDisplayName: z.string().trim().max(120).optional().default('Sri Arshith Andhra Pickles'),
     upiInstructions: z.string().trim().max(400).optional().default(''),
   }),
   customPickleRequestEnabled: z.boolean(),

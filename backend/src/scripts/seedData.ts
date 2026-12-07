@@ -104,7 +104,7 @@ export const seedDefaults = async (adminCredentials?: {
   if (!existingSettings) {
     await StoreSettings.create({
       singletonKey: 'default',
-      storeName: 'Arshit Andhra Pickles',
+      storeName: 'Sri Arshith Andhra Pickles',
       tagline: 'Traditional Taste... Forever',
       logoUrl: '/images/brand-logo.png',
       whatsappNumber: '8884479045',
@@ -118,7 +118,7 @@ export const seedDefaults = async (adminCredentials?: {
         codEnabled: true,
         upiEnabled: false,
         upiId: '',
-        upiDisplayName: 'Arshit Andhra Pickles',
+        upiDisplayName: 'Sri Arshith Andhra Pickles',
         upiInstructions: '',
       },
       customPickleRequestEnabled: true,

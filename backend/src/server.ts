@@ -23,7 +23,7 @@ const startServer = async () => {
 
   const app = createApp();
   app.listen(env.port, () => {
-    console.log(`Arshit Andhra Pickles API listening on port ${env.port} (${env.nodeEnv})`);
+    console.log(`Sri Arshith Andhra Pickles API listening on port ${env.port} (${env.nodeEnv})`);
     void emailService.verifyTransport();
   });
 };

@@ -135,7 +135,7 @@ export const Footer: React.FC = () => {
                   <Mail className="w-4 h-4 text-gold-500 shrink-0 mt-0.5" />
                   <a
                     href={`mailto:${settings.email}?subject=${encodeURIComponent(
-                      'Enquiry — Arshit Andhra Pickles'
+                      'Enquiry — Sri Arshith Andhra Pickles'
                     )}`}
                     className="hover:text-gold-300 break-all"
                   >

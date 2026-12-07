@@ -41,7 +41,7 @@ afterAll(async () => {
   }
 });
 
-describe('Arshit Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data, Admin)', () => {
+describe('Sri Arshith Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo Data, Admin)', () => {
   let adminCookie = '';
   let customerCookie = '';
   let secondCustomerCookie = '';

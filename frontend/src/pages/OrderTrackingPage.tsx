@@ -401,7 +401,7 @@ export const OrderTrackingPage: React.FC = () => {
             <a
               href={buildGenericWhatsAppUrl(
                 activeWhatsapp,
-                `Hello Arshit Andhra Pickles, I have a question regarding my order ${activeOrder.orderNumber}.`
+                `Hello Sri Arshith Andhra Pickles, I have a question regarding my order ${activeOrder.orderNumber}.`
               )}
               target="_blank"
               rel="noopener noreferrer"

@@ -104,10 +104,10 @@ export const AdminMessagesPage: React.FC = () => {
             const digits = msg.mobile.replace(/\D/g, '');
             const waPhone = digits.length === 10 ? `91${digits}` : digits;
             const waHref = `https://wa.me/${waPhone}?text=${encodeURIComponent(
-              `Hello ${msg.name}, thank you for contacting Arshit Andhra Pickles regarding your message.`
+              `Hello ${msg.name}, thank you for contacting Sri Arshith Andhra Pickles regarding your message.`
             )}`;
             const mailHref = `mailto:${msg.email}?subject=${encodeURIComponent(
-              'Re: Your Enquiry — Arshit Andhra Pickles'
+              'Re: Your Enquiry — Sri Arshith Andhra Pickles'
             )}`;
 
             return (

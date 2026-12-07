@@ -82,7 +82,7 @@ export const buildAdminCustomerWhatsAppUrl = (
     return `https://wa.me/${target}`;
   }
   const msg = includeStatusUpdate
-    ? `Hello ${order.customer.fullName}, this is an update from Arshit Andhra Pickles regarding your order ${order.orderNumber}.\n\nCurrent Status: ${order.status}\nGrand Total: ₹${order.grandTotal}\n\nThank you for ordering with us!`
-    : `Hello ${order.customer.fullName}, reaching out from Arshit Andhra Pickles regarding your order ${order.orderNumber}.`;
+    ? `Hello ${order.customer.fullName}, this is an update from Sri Arshith Andhra Pickles regarding your order ${order.orderNumber}.\n\nCurrent Status: ${order.status}\nGrand Total: ₹${order.grandTotal}\n\nThank you for ordering with us!`
+    : `Hello ${order.customer.fullName}, reaching out from Sri Arshith Andhra Pickles regarding your order ${order.orderNumber}.`;
   return `https://wa.me/${target}?text=${encodeURIComponent(msg)}`;
 };
