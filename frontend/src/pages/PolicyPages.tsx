@@ -1,9 +1,22 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useStorefront } from '../context/StorefrontContext';
 import { Breadcrumbs } from '../components/ui/Breadcrumbs';
 
 export const PrivacyPolicyPage: React.FC = () => {
   const { settings } = useStorefront();
+
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = 'Privacy Policy | Sri Arshith Andhra Pickles';
+    const canonical = document.querySelector('link[rel="canonical"]');
+    const prevHref = canonical?.getAttribute('href') || 'https://arshit-andhra-pickles.vercel.app/';
+    canonical?.setAttribute('href', 'https://arshit-andhra-pickles.vercel.app/privacy-policy');
+    return () => {
+      document.title = prevTitle;
+      canonical?.setAttribute('href', prevHref);
+    };
+  }, []);
+
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 md:py-14">
       <Breadcrumbs items={[{ label: 'Privacy Policy' }]} />
