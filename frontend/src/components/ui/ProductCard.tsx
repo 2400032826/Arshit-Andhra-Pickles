@@ -43,10 +43,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   };
 
   const { data: customizations = [] } = useQuery({
-    queryKey: ['customizations'],
+    queryKey: ['customizations-active'],
     queryFn: async () => {
-      const { data } = await api.get<{ options: CustomizationOption[] }>('/customizations');
-      return data.options || [];
+      const { data } = await api.get<{ customizations: CustomizationOption[] }>(
+        '/customizations/active'
+      );
+      return data.customizations || [];
     },
     staleTime: 5 * 60 * 1000,
   });
