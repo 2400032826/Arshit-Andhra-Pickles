@@ -146,8 +146,13 @@ export const OrderTrackingPage: React.FC = () => {
 
   const canCancelOrder =
     selectedOrder !== null &&
-    (String(selectedOrder.status) === 'Order Received' ||
-      String(selectedOrder.status) === 'Confirmed');
+    ['Pending', 'Order Received', 'Confirmed', 'Awaiting Price Confirmation', 'Price Confirmed'].includes(
+      String(selectedOrder.status)
+    );
+  const isPreparationStarted =
+    selectedOrder !== null &&
+    !canCancelOrder &&
+    String(selectedOrder.status) !== 'Cancelled';
 
   const handleConfirmCancel = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -415,6 +420,27 @@ export const OrderTrackingPage: React.FC = () => {
                 </div>
               </div>
 
+              {isPreparationStarted && (
+                <div className="mt-3 rounded-btn bg-cream-100 border border-gold-500/30 px-4 py-3 text-xs text-ink-700 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Your order is now being prepared. Cancellation is no longer available. Please contact our store if you need assistance.
+                  </span>
+                  {settings.whatsappNumber && (
+                    <a
+                      href={buildGenericWhatsAppUrl(
+                        settings.whatsappNumber,
+                        `Hello! I need assistance with my order ${selectedOrder.orderNumber}.`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-veg-700 hover:underline shrink-0"
+                    >
+                      Contact on WhatsApp →
+                    </a>
+                  )}
+                </div>
+              )}
+
               {!isCancelled && (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-btn bg-veg-600/8 border border-veg-600/25 px-4 py-3">
                   <div className="flex items-center gap-2.5">
@@ -595,8 +621,20 @@ export const OrderTrackingPage: React.FC = () => {
                     <span className="font-semibold">Payment Status:</span>{' '}
                     {selectedOrder.paymentStatus}
                   </p>
+                  {!selectedOrder.hasUnconfirmedItems && (
+                    <>
+                      <p>
+                        <span className="font-semibold">Product Total:</span>{' '}
+                        {formatINR(selectedOrder.subtotal)}
+                      </p>
+                      <p>
+                        <span className="font-semibold">Delivery Charges:</span>{' '}
+                        {formatINR(selectedOrder.deliveryCharge)}
+                      </p>
+                    </>
+                  )}
                   <p>
-                    <span className="font-semibold">Total Amount:</span>{' '}
+                    <span className="font-semibold">Final Order Total:</span>{' '}
                     <span className="font-bold text-maroon-800">
                       {selectedOrder.hasUnconfirmedItems
                         ? 'Price to be confirmed by store'

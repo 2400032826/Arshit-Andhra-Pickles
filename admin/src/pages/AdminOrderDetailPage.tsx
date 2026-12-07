@@ -34,6 +34,10 @@ export const AdminOrderDetailPage: React.FC = () => {
   const [paymentStatus, setPaymentStatus] = useState<OrderRecord['paymentStatus']>('Pending');
   const [savingStatus, setSavingStatus] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
+  const [quoteProductTotal, setQuoteProductTotal] = useState('');
+  const [quoteDeliveryCharge, setQuoteDeliveryCharge] = useState('0');
+  const [quoteNote, setQuoteNote] = useState('');
+  const [confirmingQuote, setConfirmingQuote] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['admin-order-detail', id],
@@ -307,6 +311,99 @@ Total: ${formatINR(order.grandTotal)} (${order.paymentMethod})`;
         </div>
 
         <div className="no-print lg:col-span-4 space-y-6">
+          {(order.hasUnconfirmedItems || String(order.status) === 'Awaiting Price Confirmation') && (
+            <div className="rounded-card bg-gold-500/10 border border-gold-500/40 p-5 shadow-warm-sm space-y-3">
+              <h3 className="font-heading text-base font-bold text-maroon-800">
+                Custom Orders / Price Confirmation
+              </h3>
+              <p className="text-xs text-ink-700">
+                Enter the final product total and delivery charges to confirm this quotation.
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-ink-700 mb-1">
+                  Product Total (₹) *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step="1"
+                  value={quoteProductTotal}
+                  onChange={(e) => setQuoteProductTotal(e.target.value)}
+                  placeholder="e.g. 1200"
+                  className="w-full rounded-btn border border-maroon-700/20 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-ink-700 mb-1">
+                  Delivery Charges (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={quoteDeliveryCharge}
+                  onChange={(e) => setQuoteDeliveryCharge(e.target.value)}
+                  placeholder="0"
+                  className="w-full rounded-btn border border-maroon-700/20 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-ink-700 mb-1">
+                  Optional Admin Notes
+                </label>
+                <input
+                  type="text"
+                  value={quoteNote}
+                  onChange={(e) => setQuoteNote(e.target.value)}
+                  placeholder="e.g. 2kg x 5 jars custom quote"
+                  className="w-full rounded-btn border border-maroon-700/20 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="rounded-btn bg-white border border-maroon-700/15 px-3 py-2 text-xs flex items-center justify-between">
+                <span className="font-semibold text-ink-700">Final Order Total:</span>
+                <span className="font-bold text-maroon-800 text-sm">
+                  {formatINR((Number(quoteProductTotal) || 0) + (Number(quoteDeliveryCharge) || 0))}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                className="w-full"
+                isLoading={confirmingQuote}
+                onClick={async () => {
+                  const pt = Number(quoteProductTotal);
+                  const dc = Number(quoteDeliveryCharge) || 0;
+                  if (!Number.isFinite(pt) || pt <= 0) {
+                    showToast('Product total must be greater than zero.', 'error');
+                    return;
+                  }
+                  if (dc < 0) {
+                    showToast('Delivery charges cannot be negative.', 'error');
+                    return;
+                  }
+                  setConfirmingQuote(true);
+                  try {
+                    await api.post(`/admin/orders/${order._id}/confirm-price`, {
+                      productTotal: pt,
+                      deliveryCharge: dc,
+                      pricingNote: quoteNote.trim(),
+                    });
+                    await queryClient.invalidateQueries({ queryKey: ['admin-order', order._id] });
+                    await queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+                    showToast('Quotation confirmed and customer notified.', 'success');
+                  } catch (err) {
+                    showToast(getErrorMessage(err), 'error');
+                  } finally {
+                    setConfirmingQuote(false);
+                  }
+                }}
+              >
+                Confirm Price &amp; Notify Customer
+              </Button>
+            </div>
+          )}
+
           {order.status === 'Cancelled' && (order.cancellationReason || order.cancellationComment) && (
             <div className="rounded-card bg-nonveg-600/5 border border-nonveg-600/25 p-4 space-y-1.5">
               <h3 className="font-heading text-sm font-bold text-nonveg-600">

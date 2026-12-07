@@ -466,4 +466,58 @@ router.delete('/messages/:id', async (req: Request, res: Response, next: NextFun
   }
 });
 
+// POST /api/admin/orders/:id/confirm-price
+router.post(
+  '/orders/:id/confirm-price',
+  validateBody(
+    z.object({
+      productTotal: z.number().positive('Product total must be greater than zero'),
+      deliveryCharge: z.number().min(0, 'Delivery charges cannot be negative').default(0),
+      pricingNote: z.string().trim().max(500).optional().default(''),
+    })
+  ),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const order = await Order.findById(req.params.id);
+      if (!order) {
+        throw new HttpError(404, 'Order not found.');
+      }
+      if (!order.hasUnconfirmedItems && order.status === 'Price Confirmed') {
+        throw new HttpError(409, 'Quotation for this order is already confirmed.');
+      }
+
+      const { productTotal, deliveryCharge, pricingNote } = req.body as {
+        productTotal: number;
+        deliveryCharge: number;
+        pricingNote?: string;
+      };
+
+      const now = new Date();
+      const finalTotal = Math.round((productTotal + deliveryCharge) * 100) / 100;
+      const adminEmail = (req as { admin?: { email?: string } }).admin?.email || 'admin';
+
+      order.subtotal = productTotal;
+      order.deliveryCharge = deliveryCharge;
+      order.grandTotal = finalTotal;
+      order.hasUnconfirmedItems = false;
+      order.status = 'Price Confirmed';
+      order.priceConfirmedAt = now;
+      order.priceConfirmedBy = adminEmail;
+      order.pricingNote = pricingNote || '';
+      order.statusHistory.push({
+        status: 'Price Confirmed',
+        timestamp: now,
+        note: pricingNote
+          ? `Price confirmed: Product ₹${productTotal} + Delivery ₹${deliveryCharge} = ₹${finalTotal}. ${pricingNote}`
+          : `Price confirmed: Product ₹${productTotal} + Delivery ₹${deliveryCharge} = ₹${finalTotal}.`,
+      });
+      await order.save();
+
+      res.json({ success: true, order });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 export default router;

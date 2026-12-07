@@ -448,7 +448,13 @@ router.post(
   }
 );
 
-const CANCELLABLE_STATUSES = new Set(['Order Received', 'Confirmed']);
+const CANCELLABLE_STATUSES = new Set([
+  'Pending',
+  'Order Received',
+  'Confirmed',
+  'Awaiting Price Confirmation',
+  'Price Confirmed',
+]);
 const ALLOWED_CANCEL_REASONS = [
   'Ordered by mistake',
   'Want to change items',
@@ -496,17 +502,21 @@ router.post(
       }
 
       if (order.status === 'Cancelled') {
-        throw new HttpError(400, 'This order is already cancelled.');
+        throw new HttpError(409, 'This order is already cancelled.');
       }
 
       if (!CANCELLABLE_STATUSES.has(order.status)) {
         throw new HttpError(
-          400,
-          'Order cannot be cancelled once preparation ("Preparing") has started.'
+          409,
+          'Your order is now being prepared. Cancellation is no longer available. Please contact our store if you need assistance.'
         );
       }
 
       const now = new Date();
+      order.previousStatus = order.status;
+      if (authCustomerId) {
+        order.cancelledByCustomerId = authCustomerId as unknown as typeof order.cancelledByCustomerId;
+      }
       order.status = 'Cancelled';
       order.cancellationReason = reason;
       order.cancellationComment = comment || '';

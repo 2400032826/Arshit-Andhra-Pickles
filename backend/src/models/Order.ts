@@ -3,7 +3,10 @@ import { FoodType, SpiceLevel } from './Product';
 
 export type OrderStatus =
   | 'Pending'
+  | 'Order Received'
   | 'Confirmed'
+  | 'Awaiting Price Confirmation'
+  | 'Price Confirmed'
   | 'Preparing'
   | 'Ready for Dispatch'
   | 'Shipped'
@@ -86,6 +89,11 @@ export interface IOrder extends Document {
   cancellationReason?: string;
   cancellationComment?: string;
   cancelledAt?: Date;
+  previousStatus?: string;
+  cancelledByCustomerId?: mongoose.Types.ObjectId;
+  priceConfirmedAt?: Date;
+  priceConfirmedBy?: string;
+  pricingNote?: string;
   internalNotes: string;
   createdAt: Date;
   updatedAt: Date;
@@ -258,6 +266,26 @@ const OrderSchema = new Schema<IOrder>(
     },
     cancelledAt: {
       type: Date,
+    },
+    previousStatus: {
+      type: String,
+      trim: true,
+    },
+    cancelledByCustomerId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Customer',
+    },
+    priceConfirmedAt: {
+      type: Date,
+    },
+    priceConfirmedBy: {
+      type: String,
+      trim: true,
+    },
+    pricingNote: {
+      type: String,
+      trim: true,
+      maxlength: 500,
     },
     internalNotes: {
       type: String,
