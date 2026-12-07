@@ -110,9 +110,9 @@ export const OrderTrackingPage: React.FC = () => {
   const [cancelling, setCancelling] = useState(false);
 
   const ordersQuery = useQuery({
-    queryKey: ['customer-orders'],
+    queryKey: ['my-orders', customer?.id],
     queryFn: async () => {
-      const { data } = await api.get<{ orders: OrderRecord[] }>('/customer/orders');
+      const { data } = await api.get<{ orders: OrderRecord[] }>('/orders/my');
       return data.orders || [];
     },
     enabled: isAuthenticated,
@@ -161,7 +161,7 @@ export const OrderTrackingPage: React.FC = () => {
         reason: selectedReason,
         comment: cancelComment.trim(),
       });
-      await queryClient.invalidateQueries({ queryKey: ['customer-orders'] });
+      await queryClient.invalidateQueries({ queryKey: ['my-orders', customer?.id] });
       setCancelModalOpen(false);
       setSelectedReason('');
       setCancelComment('');
