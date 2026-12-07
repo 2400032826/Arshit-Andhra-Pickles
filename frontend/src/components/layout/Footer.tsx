@@ -209,6 +209,41 @@ export const Footer: React.FC = () => {
           </div>
         </div>
 
+        {settings.foodLicence?.url && (
+          <div className="mt-8 rounded-card border border-gold-500/25 bg-maroon-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              {settings.foodLicence.fileType === 'image' ? (
+                <img
+                  src={settings.foodLicence.url}
+                  alt="Food Safety & Licence"
+                  className="w-12 h-12 rounded-btn object-cover border border-gold-500/30 bg-white shrink-0"
+                  loading="lazy"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-btn border border-gold-500/30 bg-maroon-900 flex items-center justify-center text-gold-300 font-bold text-xs shrink-0">
+                  PDF
+                </div>
+              )}
+              <div className="min-w-0">
+                <h4 className="font-serif text-sm font-semibold text-gold-300">
+                  Food Safety &amp; Licence
+                </h4>
+                <p className="text-xs text-cream-100/80">
+                  Official business &amp; food safety registration document.
+                </p>
+              </div>
+            </div>
+            <a
+              href={settings.foodLicence.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-pill border border-gold-400/50 bg-gold-500/10 px-4 py-2 text-xs font-semibold text-gold-300 hover:bg-gold-500/20 transition-colors shrink-0"
+            >
+              View Food Licence
+            </a>
+          </div>
+        )}
+
         <OrnamentalDivider light className="my-8" />
 
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-cream-100/75">

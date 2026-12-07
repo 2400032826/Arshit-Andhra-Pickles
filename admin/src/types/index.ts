@@ -157,6 +157,14 @@ export interface StoreSettingsAdmin {
   };
   termsAndConditions: string;
   privacyPolicy: string;
+  foodLicence?: {
+    url: string;
+    publicId: string;
+    fileType: 'image' | 'pdf';
+    mimeType: string;
+    fileName: string;
+    uploadedAt: string;
+  } | null;
 }
 
 export interface OrderRecord {

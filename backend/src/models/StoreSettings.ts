@@ -84,6 +84,14 @@ export interface IStoreSettings extends Document {
   };
   termsAndConditions: string;
   privacyPolicy: string;
+  foodLicence?: {
+    url: string;
+    publicId: string;
+    fileType: 'image' | 'pdf';
+    mimeType: string;
+    fileName: string;
+    uploadedAt: Date;
+  } | null;
   updatedAt: Date;
 }
 
@@ -196,6 +204,17 @@ const StoreSettingsSchema = new Schema<IStoreSettings>(
     },
     termsAndConditions: { type: String, default: '' },
     privacyPolicy: { type: String, default: '' },
+    foodLicence: {
+      type: {
+        url: { type: String, required: true, trim: true },
+        publicId: { type: String, required: true, trim: true },
+        fileType: { type: String, enum: ['image', 'pdf'], required: true },
+        mimeType: { type: String, required: true, trim: true },
+        fileName: { type: String, required: true, trim: true },
+        uploadedAt: { type: Date, default: Date.now },
+      },
+      default: null,
+    },
   },
   { timestamps: true }
 );

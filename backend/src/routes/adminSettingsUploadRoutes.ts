@@ -7,11 +7,13 @@ import { getOrCreateDefaultSettings } from '../services/pricingService';
 import { cloudinary, isCloudinaryConfigured } from '../config/cloudinary';
 import { env } from '../config/env';
 import { HttpError } from '../middleware/errorHandler';
+import { detectFileKindFromBuffer } from '../utils/fileValidation';
 
 const router = Router();
 router.use(requireAdmin);
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED_LICENCE_MIME_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const upload = multer({
@@ -20,6 +22,18 @@ const upload = multer({
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
       cb(new HttpError(400, 'Only JPG, PNG, and WebP images are allowed.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const licenceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_FILE_SIZE_BYTES },
+  fileFilter: (_req, file, cb) => {
+    if (!ALLOWED_LICENCE_MIME_TYPES.includes(file.mimetype)) {
+      cb(new HttpError(400, 'Only JPG, JPEG, PNG, or PDF files are allowed (max 5MB).'));
       return;
     }
     cb(null, true);
@@ -191,6 +205,11 @@ router.post(
         throw new HttpError(400, 'Please select an image file (JPG, PNG, or WebP, max 5MB).');
       }
 
+      const detectedKind = detectFileKindFromBuffer(req.file.buffer);
+      if (!detectedKind || !['jpeg', 'png', 'webp'].includes(detectedKind)) {
+        throw new HttpError(400, 'Invalid image file content. Only genuine JPG, PNG, or WebP files are allowed.');
+      }
+
       if (!isCloudinaryConfigured()) {
         throw new HttpError(
           503,
@@ -231,5 +250,108 @@ router.post(
     }
   }
 );
+
+// POST /api/admin/uploads/licence (Upload or replace Business/FSSAI Licence: JPG, JPEG, PNG, PDF, max 5MB)
+router.post(
+  '/uploads/licence',
+  licenceUpload.single('file'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) {
+        throw new HttpError(400, 'Please select a licence file (JPG, JPEG, PNG, or PDF, max 5MB).');
+      }
+
+      const detectedKind = detectFileKindFromBuffer(req.file.buffer);
+      if (!detectedKind || !['jpeg', 'png', 'pdf'].includes(detectedKind)) {
+        throw new HttpError(
+          400,
+          'Invalid file content. Only genuine JPG, JPEG, PNG, or PDF documents are allowed.'
+        );
+      }
+
+      if (!isCloudinaryConfigured()) {
+        throw new HttpError(
+          503,
+          'Cloudinary credentials are not configured in backend environment variables.'
+        );
+      }
+
+      const isPdf = detectedKind === 'pdf';
+      const folder = `${env.cloudinary.folder}/licences`;
+      const result = await new Promise<{ secure_url: string; public_id: string }>(
+        (resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            {
+              folder,
+              resource_type: isPdf ? 'raw' : 'image',
+              ...(isPdf ? {} : { transformation: [{ quality: 'auto', fetch_format: 'auto' }] }),
+            },
+            (error, uploadResult) => {
+              if (
+                error ||
+                !uploadResult ||
+                typeof uploadResult.secure_url !== 'string' ||
+                !uploadResult.secure_url.startsWith('https://') ||
+                typeof uploadResult.public_id !== 'string' ||
+                !uploadResult.public_id
+              ) {
+                reject(error || new Error('Invalid Cloudinary upload response'));
+                return;
+              }
+              resolve({
+                secure_url: uploadResult.secure_url,
+                public_id: uploadResult.public_id,
+              });
+            }
+          );
+          stream.end(req.file!.buffer);
+        }
+      );
+
+      const settings = await getOrCreateDefaultSettings();
+      if (settings.foodLicence?.publicId && settings.foodLicence.publicId !== result.public_id) {
+        await cloudinary.uploader
+          .destroy(settings.foodLicence.publicId, {
+            resource_type: settings.foodLicence.fileType === 'pdf' ? 'raw' : 'image',
+          })
+          .catch(() => {});
+      }
+
+      const safeFileName = (req.file.originalname || 'food-licence').replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+      settings.foodLicence = {
+        url: result.secure_url,
+        publicId: result.public_id,
+        fileType: isPdf ? 'pdf' : 'image',
+        mimeType: isPdf ? 'application/pdf' : detectedKind === 'png' ? 'image/png' : 'image/jpeg',
+        fileName: safeFileName,
+        uploadedAt: new Date(),
+      };
+      await settings.save();
+
+      res.status(201).json({ foodLicence: settings.foodLicence });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// DELETE /api/admin/uploads/licence
+router.delete('/uploads/licence', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const settings = await getOrCreateDefaultSettings();
+    if (settings.foodLicence?.publicId && isCloudinaryConfigured()) {
+      await cloudinary.uploader
+        .destroy(settings.foodLicence.publicId, {
+          resource_type: settings.foodLicence.fileType === 'pdf' ? 'raw' : 'image',
+        })
+        .catch(() => {});
+    }
+    settings.foodLicence = null;
+    await settings.save();
+    res.json({ foodLicence: null });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

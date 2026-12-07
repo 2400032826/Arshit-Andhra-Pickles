@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Save, Trash2 } from 'lucide-react';
+import { ExternalLink, FileCheck2, Plus, Save, Trash2, Upload } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api';
 import { StoreSettingsAdmin } from '../types';
 import { Button } from '../components/ui/Button';
@@ -13,6 +13,8 @@ export const AdminSettingsPage: React.FC = () => {
   const [form, setForm] = useState<StoreSettingsAdmin | null>(null);
   const [cloudinaryConfigured, setCloudinaryConfigured] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [licenceUploading, setLicenceUploading] = useState(false);
+  const [licenceRemoving, setLicenceRemoving] = useState(false);
 
   const settingsQuery = useQuery({
     queryKey: ['admin-settings'],
@@ -684,6 +686,161 @@ export const AdminSettingsPage: React.FC = () => {
             className="w-full rounded-btn border border-maroon-700/20 bg-cream-50 px-3 py-2 text-sm"
           />
         </div>
+      </section>
+
+      <section className="bg-white rounded-card p-5 border border-maroon-700/10 shadow-card space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-serif text-lg font-bold text-maroon-800 flex items-center gap-2">
+              <FileCheck2 className="w-5 h-5 text-gold-600" />
+              Business Licence / FSSAI Licence
+            </h2>
+            <p className="text-xs text-ink-600 mt-0.5">
+              Upload your official food safety certificate (JPG, JPEG, PNG, or PDF, max 5 MB). When uploaded, it is displayed read-only on the customer website.
+            </p>
+          </div>
+          {!cloudinaryConfigured && (
+            <span className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-btn">
+              Cloudinary required for uploads
+            </span>
+          )}
+        </div>
+
+        {form.foodLicence?.url ? (
+          <div className="rounded-btn border border-maroon-700/15 bg-cream-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              {form.foodLicence.fileType === 'image' ? (
+                <img
+                  src={form.foodLicence.url}
+                  alt="Business / FSSAI Licence"
+                  className="w-16 h-16 rounded-btn object-cover border border-maroon-700/15 bg-white shrink-0"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-btn border border-maroon-700/15 bg-white flex items-center justify-center text-maroon-700 font-bold text-xs shrink-0">
+                  PDF
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ink-900 truncate">
+                  {form.foodLicence.fileName || 'Food Safety Licence'}
+                </p>
+                <p className="text-xs text-ink-600">
+                  Uploaded {new Date(form.foodLicence.uploadedAt).toLocaleDateString('en-IN')}
+                </p>
+                <a
+                  href={form.foodLicence.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-maroon-700 hover:underline mt-1"
+                >
+                  View Document <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-btn border border-maroon-700/20 bg-white text-xs font-semibold text-maroon-800 hover:bg-cream-100 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                {licenceUploading ? 'Uploading...' : 'Replace'}
+                <input
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                  disabled={licenceUploading || licenceRemoving}
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    if (file.size > 5 * 1024 * 1024) {
+                      showToast('File must be 5 MB or smaller.', 'error');
+                      return;
+                    }
+                    setLicenceUploading(true);
+                    try {
+                      const fd = new FormData();
+                      fd.append('file', file);
+                      const { data } = await api.post<{ foodLicence: StoreSettingsAdmin['foodLicence'] }>(
+                        '/admin/uploads/licence',
+                        fd,
+                        { headers: { 'Content-Type': 'multipart/form-data' } }
+                      );
+                      setForm((prev) => (prev ? { ...prev, foodLicence: data.foodLicence } : prev));
+                      queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+                      showToast('Food licence uploaded successfully.', 'success');
+                    } catch (err) {
+                      showToast(getErrorMessage(err), 'error');
+                    } finally {
+                      setLicenceUploading(false);
+                    }
+                  }}
+                />
+              </label>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isLoading={licenceRemoving}
+                disabled={licenceUploading}
+                onClick={async () => {
+                  setLicenceRemoving(true);
+                  try {
+                    await api.delete('/admin/uploads/licence');
+                    setForm((prev) => (prev ? { ...prev, foodLicence: null } : prev));
+                    queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+                    showToast('Food licence removed.', 'success');
+                  } catch (err) {
+                    showToast(getErrorMessage(err), 'error');
+                  } finally {
+                    setLicenceRemoving(false);
+                  }
+                }}
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Remove
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <label className="flex flex-col items-center justify-center gap-2 rounded-btn border-2 border-dashed border-maroon-700/20 bg-cream-50 p-6 text-center cursor-pointer hover:border-maroon-700/40 transition-colors">
+            <Upload className="w-6 h-6 text-maroon-700" />
+            <span className="text-sm font-semibold text-maroon-800">
+              {licenceUploading ? 'Uploading Licence...' : 'Upload Business / FSSAI Licence'}
+            </span>
+            <span className="text-xs text-ink-600">JPG, JPEG, PNG, or PDF (max 5 MB)</span>
+            <input
+              type="file"
+              accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+              disabled={licenceUploading}
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                if (file.size > 5 * 1024 * 1024) {
+                  showToast('File must be 5 MB or smaller.', 'error');
+                  return;
+                }
+                setLicenceUploading(true);
+                try {
+                  const fd = new FormData();
+                  fd.append('file', file);
+                  const { data } = await api.post<{ foodLicence: StoreSettingsAdmin['foodLicence'] }>(
+                    '/admin/uploads/licence',
+                    fd,
+                    { headers: { 'Content-Type': 'multipart/form-data' } }
+                  );
+                  setForm((prev) => (prev ? { ...prev, foodLicence: data.foodLicence } : prev));
+                  queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+                  showToast('Food licence uploaded successfully.', 'success');
+                } catch (err) {
+                  showToast(getErrorMessage(err), 'error');
+                } finally {
+                  setLicenceUploading(false);
+                }
+              }}
+            />
+          </label>
+        )}
       </section>
 
       <div className="flex justify-end">

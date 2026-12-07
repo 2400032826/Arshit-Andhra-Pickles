@@ -76,6 +76,41 @@ export const AboutPage: React.FC = () => {
             </a>
           </div>
         </div>
+
+        {settings.foodLicence?.url && (
+          <div className="mt-8 bg-white rounded-card border border-maroon-700/10 shadow-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+            <div className="flex items-center gap-4 min-w-0">
+              {settings.foodLicence.fileType === 'image' ? (
+                <img
+                  src={settings.foodLicence.url}
+                  alt="Food Safety & Licence Certificate"
+                  className="w-20 h-20 rounded-btn object-cover border border-maroon-700/15 bg-cream-50 shrink-0"
+                  loading="lazy"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-btn border border-maroon-700/15 bg-cream-50 flex items-center justify-center text-maroon-700 font-bold text-sm shrink-0">
+                  PDF
+                </div>
+              )}
+              <div className="min-w-0">
+                <h2 className="font-serif text-lg font-bold text-maroon-800">
+                  Food Safety &amp; Licence
+                </h2>
+                <p className="text-sm text-ink-600 mt-1">
+                  We maintain transparent food safety and business compliance. View our official certificate below.
+                </p>
+              </div>
+            </div>
+            <a
+              href={settings.foodLicence.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0"
+            >
+              <Button variant="secondary">View Food Licence</Button>
+            </a>
+          </div>
+        )}
       </div>
     </div>
   );

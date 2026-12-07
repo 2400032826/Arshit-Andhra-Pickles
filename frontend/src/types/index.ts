@@ -160,6 +160,11 @@ export interface StoreSettingsPublic {
   };
   termsAndConditions: string;
   privacyPolicy: string;
+  foodLicence?: {
+    url: string;
+    fileType: 'image' | 'pdf';
+    uploadedAt: string;
+  } | null;
 }
 
 export interface SelectedCustomizationInput {

@@ -1021,4 +1021,63 @@ describe('Sri Arshith Andhra Pickles Backend API (OTP Auth, Orders Fix, No Demo 
       spy.mockRestore();
     }
   });
+
+  it('enforces admin auth and magic-byte validation on licence & image uploads, and exposes read-only licence', async () => {
+    const app = createApp();
+
+    // Unauthenticated licence upload & delete must be rejected
+    const unauthUpload = await request(app)
+      .post('/api/admin/uploads/licence')
+      .attach('file', Buffer.from('%PDF-1.4 test'), {
+        filename: 'licence.pdf',
+        contentType: 'application/pdf',
+      });
+    expect(unauthUpload.status).toBe(401);
+
+    const unauthDelete = await request(app).delete('/api/admin/uploads/licence');
+    expect(unauthDelete.status).toBe(401);
+
+    // Reset admin lockout from earlier lockout test, then log in
+    const { Admin } = await import('../models/Admin');
+    await Admin.updateOne(
+      { email: 'owner@arshitpickles.test' },
+      { $set: { failedLoginAttempts: 0, lockUntil: null } }
+    );
+    const adminLogin = await request(app)
+      .post('/api/admin/login')
+      .send({ email: 'owner@arshitpickles.test', password: 'TestPassword@123' });
+    expect(adminLogin.status).toBe(200);
+    const adminToken = adminLogin.body.token;
+
+    // Spoofed .png file with plain text bytes must be rejected by magic-byte check
+    const spoofedImage = await request(app)
+      .post('/api/admin/uploads/image')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .attach('image', Buffer.from('not-actually-a-png-file-content'), {
+        filename: 'fake.png',
+        contentType: 'image/png',
+      });
+    expect(spoofedImage.status).toBe(400);
+
+    const spoofedLicence = await request(app)
+      .post('/api/admin/uploads/licence')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .attach('file', Buffer.from('not-actually-a-pdf-file-content'), {
+        filename: 'fake.pdf',
+        contentType: 'application/pdf',
+      });
+    expect(spoofedLicence.status).toBe(400);
+
+    // Public storefront returns foodLicence: null when none is uploaded
+    const settingsRes = await request(app).get('/api/storefront/settings');
+    expect(settingsRes.status).toBe(200);
+    expect(settingsRes.body.foodLicence).toBeNull();
+
+    // Admin DELETE /api/admin/uploads/licence succeeds cleanly
+    const delRes = await request(app)
+      .delete('/api/admin/uploads/licence')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.foodLicence).toBeNull();
+  });
 });

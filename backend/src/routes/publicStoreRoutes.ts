@@ -76,6 +76,13 @@ router.get('/storefront/settings', async (_req: Request, res: Response, next: Ne
       aboutStory: s.aboutStory,
       termsAndConditions: s.termsAndConditions,
       privacyPolicy: s.privacyPolicy,
+      foodLicence: s.foodLicence?.url
+        ? {
+            url: s.foodLicence.url,
+            fileType: s.foodLicence.fileType,
+            uploadedAt: s.foodLicence.uploadedAt,
+          }
+        : null,
     });
   } catch (err) {
     next(err);
