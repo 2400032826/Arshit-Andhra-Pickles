@@ -212,23 +212,8 @@ export const FullContactExperience: React.FC = () => {
 
   return (
     <div className="space-y-12">
-      {/* Open / Closed Status & Contact Cards */}
+      {/* Contact Cards */}
       <div className="text-center">
-        {openStatus.enabled && (
-          <div className="inline-flex items-center gap-2 rounded-pill bg-cream-100 border border-gold-500/40 px-4 py-2 text-xs sm:text-sm font-medium text-ink-900 mb-8">
-            <Clock className="w-4 h-4 text-maroon-700" />
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                openStatus.isOpen ? 'bg-veg-600' : 'bg-nonveg-600'
-              }`}
-            />
-            <strong className={openStatus.isOpen ? 'text-veg-600' : 'text-nonveg-600'}>
-              {openStatus.label}
-            </strong>
-            <span className="text-ink-600">• {openStatus.scheduleText}</span>
-          </div>
-        )}
-
         <div className="flex flex-wrap justify-center gap-5 text-left">
           {settings.contactPhone && (
             <a

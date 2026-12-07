@@ -472,6 +472,7 @@ const cancelOrderSchema = z.object({
 // POST /api/orders/:orderNumber/cancel
 router.post(
   '/orders/:orderNumber/cancel',
+  requireCustomer,
   trackingLimiter,
   validateBody(cancelOrderSchema),
   async (req: Request, res: Response, next: NextFunction) => {

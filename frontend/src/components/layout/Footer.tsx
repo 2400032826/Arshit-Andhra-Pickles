@@ -40,17 +40,6 @@ export const Footer: React.FC = () => {
             <p className="text-sm text-cream-100/80 leading-relaxed">
               Authentic homemade-style Andhra pickles crafted with traditional family recipes.
             </p>
-            {openStatus.enabled && (
-              <div className="inline-flex items-center gap-2 rounded-pill bg-cream-50/10 border border-gold-500/30 px-3 py-1.5 text-xs">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    openStatus.isOpen ? 'bg-veg-600' : 'bg-gold-300'
-                  }`}
-                />
-                <span className="font-semibold text-cream-50">{openStatus.label}</span>
-                <span className="text-cream-100/75">• {openStatus.scheduleText}</span>
-              </div>
-            )}
           </div>
 
           <div>
