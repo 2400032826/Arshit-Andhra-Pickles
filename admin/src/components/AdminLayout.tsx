@@ -106,7 +106,7 @@ export const AdminLayout: React.FC = () => {
           {!collapsed && (
             <NavLink to="/" className="flex items-center gap-2.5 min-w-0">
               <img
-                src="/images/brand-logo.png"
+                src="/images/brand-logo.jpg"
                 alt="Sri Arshith Andhra Pickles"
                 className="h-9 w-auto object-contain rounded"
               />
@@ -179,7 +179,12 @@ export const AdminLayout: React.FC = () => {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <span className="font-heading text-lg font-bold text-maroon-700">
+            <img
+              src="/images/brand-logo.jpg"
+              alt="Sri Arshith Andhra Pickles"
+              className="md:hidden h-8 w-auto object-contain rounded shrink-0"
+            />
+            <span className="font-heading text-base sm:text-lg font-bold text-maroon-700 truncate">
               Sri Arshith Andhra Pickles — Admin
             </span>
           </div>

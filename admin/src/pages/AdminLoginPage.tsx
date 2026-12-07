@@ -66,7 +66,7 @@ export const AdminLoginPage: React.FC = () => {
       <div className="w-full max-w-md rounded-card bg-white border border-gold-500/35 shadow-warm-lg p-7 sm:p-9 space-y-6">
         <div className="text-center space-y-3">
           <img
-            src="/images/brand-logo.png"
+            src="/images/brand-logo.jpg"
             alt="Sri Arshith Andhra Pickles Logo"
             className="h-20 w-auto mx-auto object-contain rounded-md"
           />

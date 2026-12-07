@@ -34,7 +34,7 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = ({
     return (
       <div className="relative w-full h-full overflow-hidden bg-cream-100 flex items-center justify-center p-4">
         <img
-          src="/images/brand-logo-sm.png"
+          src="/images/brand-logo.jpg"
           alt={alt}
           width={width}
           height={height}

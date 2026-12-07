@@ -29,7 +29,7 @@ const upload = multer({
 const settingsSchema = z.object({
   storeName: z.string().trim().min(2).max(120),
   tagline: z.string().trim().min(2).max(160),
-  logoUrl: z.string().trim().optional().default('/images/brand-logo.png'),
+  logoUrl: z.string().trim().optional().default('/images/brand-logo.jpg'),
   whatsappNumber: z.string().trim().regex(/^\d{10,12}$/, 'Enter 10 or 12 digit WhatsApp number'),
   contactPhone: z.string().trim().max(20).optional().default(''),
   email: z.string().trim().email().optional().or(z.literal('')).default(''),

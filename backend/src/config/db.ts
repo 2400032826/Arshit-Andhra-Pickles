@@ -21,7 +21,12 @@ export const connectDB = async (overrideUri?: string): Promise<void> => {
   }
 
   await mongoose.connect(uri, {
-    autoIndex: true,
+    autoIndex: !env.isProd || env.useInMemoryDb,
+    maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || 50),
+    minPoolSize: 5,
+    serverSelectionTimeoutMS: 5000,
+    socketTimeoutMS: 45000,
+    maxIdleTimeMS: 30000,
   });
 };
 

@@ -189,7 +189,7 @@ Total: ${formatINR(order.grandTotal)} (${order.paymentMethod})`;
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-maroon-700/15 pb-5">
             <div className="flex items-center gap-3">
               <img
-                src="/images/brand-logo.png"
+                src="/images/brand-logo.jpg"
                 alt="Sri Arshith Andhra Pickles"
                 className="h-14 w-auto object-contain rounded"
               />

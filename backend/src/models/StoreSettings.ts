@@ -136,7 +136,7 @@ const StoreSettingsSchema = new Schema<IStoreSettings>(
     singletonKey: { type: String, unique: true, default: 'default' },
     storeName: { type: String, default: 'Sri Arshith Andhra Pickles', trim: true },
     tagline: { type: String, default: 'Traditional Taste... Forever', trim: true },
-    logoUrl: { type: String, default: '/images/brand-logo.png', trim: true },
+    logoUrl: { type: String, default: '/images/brand-logo.jpg', trim: true },
     whatsappNumber: { type: String, default: '8884479045', trim: true },
     contactPhone: { type: String, default: '', trim: true },
     email: { type: String, default: '', trim: true },

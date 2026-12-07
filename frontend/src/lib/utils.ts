@@ -17,8 +17,12 @@ export const buildGenericWhatsAppUrl = (
 };
 
 export const getDisplayLogoUrl = (logoUrl?: string): string => {
-  if (!logoUrl || logoUrl === '/images/brand-logo.png') {
-    return '/images/brand-logo-sm.png';
+  if (
+    !logoUrl ||
+    logoUrl === '/images/brand-logo.png' ||
+    logoUrl === '/images/brand-logo-sm.png'
+  ) {
+    return '/images/brand-logo.jpg';
   }
   return logoUrl;
 };
