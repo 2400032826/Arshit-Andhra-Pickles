@@ -423,7 +423,7 @@ router.post(
         'customer.mobile': mobile,
       })
         .select(
-          'orderNumber status statusHistory expectedDeliveryDate items subtotal discountTotal deliveryCharge grandTotal hasUnconfirmedItems paymentMethod paymentStatus createdAt updatedAt customer.fullName customer.villageOrCity customer.district customer.state customer.pinCode'
+          'orderNumber status statusHistory expectedDeliveryDate cancellationReason cancellationComment cancelledAt items subtotal discountTotal deliveryCharge grandTotal hasUnconfirmedItems paymentMethod paymentStatus createdAt updatedAt customer.fullName customer.addressLine customer.villageOrCity customer.district customer.state customer.pinCode'
         )
         .lean();
 
@@ -441,6 +441,92 @@ router.post(
         success: true,
         order: withImages,
         storeWhatsapp: settings.whatsappNumber,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const CANCELLABLE_STATUSES = new Set(['Order Received', 'Confirmed']);
+const ALLOWED_CANCEL_REASONS = [
+  'Ordered by mistake',
+  'Want to change items',
+  'Incorrect delivery address',
+  'Delivery taking too long',
+  'Other',
+] as const;
+
+const cancelOrderSchema = z.object({
+  mobile: z
+    .string()
+    .trim()
+    .regex(/^\d{10}$/, 'Enter a valid 10-digit mobile number')
+    .optional(),
+  reason: z.enum(ALLOWED_CANCEL_REASONS, {
+    errorMap: () => ({ message: 'Please select a valid cancellation reason.' }),
+  }),
+  comment: z.string().trim().max(500).optional().default(''),
+});
+
+// POST /api/orders/:orderNumber/cancel
+router.post(
+  '/orders/:orderNumber/cancel',
+  trackingLimiter,
+  validateBody(cancelOrderSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const normalizedNumber = String(req.params.orderNumber || '').trim().toUpperCase();
+      const { mobile, reason, comment } = req.body as z.infer<typeof cancelOrderSchema>;
+
+      const query: Record<string, unknown> = { orderNumber: normalizedNumber };
+      const authCustomerId = (req as { customer?: { id?: string } }).customer?.id;
+      if (mobile) {
+        query['customer.mobile'] = mobile;
+      } else if (authCustomerId) {
+        query.customerId = authCustomerId;
+      } else {
+        throw new HttpError(400, 'Mobile number is required to cancel this order.');
+      }
+
+      const order = await Order.findOne(query);
+      if (!order) {
+        throw new HttpError(404, 'Order not found. Please verify your Order Number and Mobile Number.');
+      }
+
+      if (order.status === 'Cancelled') {
+        throw new HttpError(400, 'This order is already cancelled.');
+      }
+
+      if (!CANCELLABLE_STATUSES.has(order.status)) {
+        throw new HttpError(
+          400,
+          'Order cannot be cancelled once preparation ("Preparing") has started.'
+        );
+      }
+
+      const now = new Date();
+      order.status = 'Cancelled';
+      order.cancellationReason = reason;
+      order.cancellationComment = comment || '';
+      order.cancelledAt = now;
+      order.statusHistory.push({
+        status: 'Cancelled',
+        timestamp: now,
+        note: comment ? `Cancelled by customer: ${reason} — ${comment}` : `Cancelled by customer: ${reason}`,
+      });
+      await order.save();
+
+      res.json({
+        success: true,
+        order: {
+          orderNumber: order.orderNumber,
+          status: order.status,
+          cancellationReason: order.cancellationReason,
+          cancellationComment: order.cancellationComment,
+          cancelledAt: order.cancelledAt,
+          statusHistory: order.statusHistory,
+        },
       });
     } catch (err) {
       next(err);

@@ -83,6 +83,9 @@ export interface IOrder extends Document {
   status: OrderStatus;
   statusHistory: IStatusHistoryEntry[];
   expectedDeliveryDate?: Date;
+  cancellationReason?: string;
+  cancellationComment?: string;
+  cancelledAt?: Date;
   internalNotes: string;
   createdAt: Date;
   updatedAt: Date;
@@ -241,6 +244,19 @@ const OrderSchema = new Schema<IOrder>(
       default: [],
     },
     expectedDeliveryDate: {
+      type: Date,
+    },
+    cancellationReason: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+    },
+    cancellationComment: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+    },
+    cancelledAt: {
       type: Date,
     },
     internalNotes: {

@@ -307,6 +307,29 @@ Total: ${formatINR(order.grandTotal)} (${order.paymentMethod})`;
         </div>
 
         <div className="no-print lg:col-span-4 space-y-6">
+          {order.status === 'Cancelled' && (order.cancellationReason || order.cancellationComment) && (
+            <div className="rounded-card bg-nonveg-600/5 border border-nonveg-600/25 p-4 space-y-1.5">
+              <h3 className="font-heading text-sm font-bold text-nonveg-600">
+                Customer Cancellation Details
+              </h3>
+              {order.cancellationReason && (
+                <p className="text-sm text-ink-900">
+                  <span className="font-semibold">Reason:</span> {order.cancellationReason}
+                </p>
+              )}
+              {order.cancellationComment && (
+                <p className="text-xs text-ink-700">
+                  <span className="font-semibold">Comments:</span> {order.cancellationComment}
+                </p>
+              )}
+              {order.cancelledAt && (
+                <p className="text-xs text-ink-600">
+                  Cancelled on {new Date(order.cancelledAt).toLocaleString('en-IN')}
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="rounded-card bg-white border border-maroon-700/10 p-5 shadow-warm-sm space-y-4">
             <h3 className="font-heading text-lg font-bold text-maroon-700">
               Update Order Status

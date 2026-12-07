@@ -226,6 +226,9 @@ export interface OrderRecord {
     updatedBy?: string;
   }>;
   expectedDeliveryDate?: string;
+  cancellationReason?: string;
+  cancellationComment?: string;
+  cancelledAt?: string;
   internalNotes: string;
   createdAt: string;
   updatedAt: string;
