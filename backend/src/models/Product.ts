@@ -106,13 +106,13 @@ const ProductSchema = new Schema<IProduct>(
     },
     shortDescription: {
       type: String,
-      required: true,
+      default: '',
       trim: true,
       maxlength: 260,
     },
     description: {
       type: String,
-      required: true,
+      default: '',
       trim: true,
       maxlength: 3000,
     },

@@ -82,8 +82,8 @@ export const AdminProductFormPage: React.FC = () => {
     setSlug(p.slug);
     setCategory(typeof p.category === 'object' ? p.category._id : p.category);
     setFoodType(p.foodType);
-    setShortDescription(p.shortDescription);
-    setDescription(p.description);
+    setShortDescription(p.shortDescription || '');
+    setDescription(p.description || '');
     setIngredientsText((p.ingredients || []).join(', '));
     setSpiceLevel(p.spiceLevel);
     setStorageTips(p.storageTips || '');
@@ -171,14 +171,6 @@ export const AdminProductFormPage: React.FC = () => {
     }
     if (!category) {
       setValidationError('Please select a category.');
-      return;
-    }
-    if (shortDescription.trim().length < 5) {
-      setValidationError('Short description must be at least 5 characters.');
-      return;
-    }
-    if (description.trim().length < 10) {
-      setValidationError('Full description must be at least 10 characters.');
       return;
     }
     if (packSizes.length === 0) {
@@ -358,11 +350,10 @@ export const AdminProductFormPage: React.FC = () => {
 
         <div>
           <label className="block text-xs font-semibold text-ink-900 mb-1">
-            Short Description *
+            Short Description (Optional)
           </label>
           <input
             type="text"
-            required
             maxLength={260}
             value={shortDescription}
             onChange={(e) => setShortDescription(e.target.value)}
@@ -372,11 +363,10 @@ export const AdminProductFormPage: React.FC = () => {
 
         <div>
           <label className="block text-xs font-semibold text-ink-900 mb-1">
-            Full Description *
+            Full Description (Optional)
           </label>
           <textarea
             rows={4}
-            required
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             className="w-full rounded-btn border border-maroon-700/20 bg-cream-50 px-3.5 py-2.5 text-sm"
